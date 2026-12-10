@@ -37,6 +37,11 @@ class ApiErrors {
         return problem(HttpStatus.BAD_REQUEST, "invalid_request", "Formato de requisição inválido.");
     }
 
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    ProblemDetail conflict() {
+        return problem(HttpStatus.CONFLICT, "stale_revision", "Os dados mudaram. Recarregue antes de salvar.");
+    }
+
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
     ProblemDetail unavailable() {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "persistence_error", "Os dados estão indisponíveis no momento.");

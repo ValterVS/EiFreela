@@ -1,6 +1,5 @@
-package br.dev.valtersilva.eifreela.ingestion;
+package br.dev.valtersilva.eifreela.shared;
 
-import br.dev.valtersilva.eifreela.shared.ApiException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -9,14 +8,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 
-final class OpportunityUrl {
+public final class WebUrl {
     private static final Set<String> TRACKING = Set.of(
         "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "gclid", "fbclid"
     );
 
-    private OpportunityUrl() {}
+    private WebUrl() {}
 
-    static String normalize(String input, String baseUrl) {
+    public static String normalize(String input, String baseUrl) {
         URI uri;
         try {
             uri = URI.create(input).parseServerAuthority();

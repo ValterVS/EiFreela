@@ -4,6 +4,12 @@ import br.dev.valtersilva.eifreela.ingestion.ImportRecord.Outcome;
 import br.dev.valtersilva.eifreela.shared.ApiException;
 import br.dev.valtersilva.eifreela.source.SourceRepository;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import br.dev.valtersilva.eifreela.opportunity.Opportunity;
+import java.time.Instant;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import java.net.URI;
 import java.time.Clock;
 import org.slf4j.Logger;
@@ -52,6 +58,13 @@ class ImportController {
         }
         return ResponseEntity.ok(result);
     }
+
+    @PutMapping(value = "/api/v1/opportunities/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    Opportunity.View edit(@PathVariable UUID id, @Valid @RequestBody ManualEdit edit) {
+        return service.edit(id, edit.data().normalize(), edit.expectedUpdate());
+    }
+
+    record ManualEdit(@NotNull Instant expectedUpdate, @NotNull @Valid ManualImport data) {}
 
     private void auditFailure(ImportCandidate candidate, String code) {
         // This is outside the ingestion transaction, which has already rolled back.
