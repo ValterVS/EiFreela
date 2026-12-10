@@ -7,6 +7,7 @@ import br.dev.valtersilva.eifreela.opportunity.OpportunityRepository;
 import br.dev.valtersilva.eifreela.opportunity.OpportunitySnapshot;
 import br.dev.valtersilva.eifreela.opportunity.SnapshotRepository;
 import br.dev.valtersilva.eifreela.shared.ApiException;
+import br.dev.valtersilva.eifreela.shared.WebUrl;
 import br.dev.valtersilva.eifreela.source.Source;
 import br.dev.valtersilva.eifreela.source.SourceRepository;
 import java.time.Clock;
@@ -42,7 +43,7 @@ class ImportService {
         Source source = sources.lockByCode(candidate.sourceCode()).orElseThrow(() ->
             new ApiException(HttpStatus.BAD_REQUEST, "unknown_source", "Selecione uma origem válida."));
         source.requireAllowed(candidate.method());
-        String normalizedUrl = OpportunityUrl.normalize(candidate.originalUrl(), source.view().baseUrl());
+        String normalizedUrl = WebUrl.normalize(candidate.originalUrl(), source.view().baseUrl());
         validateText(candidate);
         validateCurrency(candidate.data().currency());
         Opportunity existing = findExisting(source, candidate.externalId(), normalizedUrl);
@@ -52,9 +53,7 @@ class ImportService {
             validateCurrencyChange(existing.data(), data);
             data = existing.data().merge(data);
         }
-        if (!data.validBudget()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_budget", "O orçamento mínimo deve ser menor ou igual ao máximo.");
-        }
+        validateBudget(data);
 
         Opportunity opportunity;
         Outcome outcome;
@@ -73,6 +72,44 @@ class ImportService {
         }
         ImportRecord record = records.save(new ImportRecord(source, candidate.method(), now, outcome, null));
         return new Result(record.id(), outcome, opportunity.view());
+    }
+
+    @Transactional
+    public Opportunity.View edit(UUID id, ImportCandidate candidate, Instant expectedUpdate) {
+        Source source = sources.lockByCode(candidate.sourceCode()).orElseThrow(() ->
+            new ApiException(HttpStatus.BAD_REQUEST, "unknown_source", "Selecione uma origem válida."));
+        Opportunity opportunity = opportunities.findById(id).orElseThrow(() ->
+            new ApiException(HttpStatus.NOT_FOUND, "opportunity_not_found", "Oportunidade não encontrada."));
+        var current = opportunity.view();
+        if (!current.sourceCode().equals(source.code())) {
+            throw new ApiException(HttpStatus.CONFLICT, "source_mismatch", "A origem de uma oportunidade não pode mudar.");
+        }
+        if (!current.updatedAt().equals(expectedUpdate)) {
+            throw new ApiException(HttpStatus.CONFLICT, "stale_revision", "A oportunidade mudou. Recarregue antes de salvar.");
+        }
+        String url = WebUrl.normalize(candidate.originalUrl(), source.view().baseUrl());
+        validateText(candidate);
+        validateCurrency(candidate.data().currency());
+        validateBudget(candidate.data());
+        boolean urlConflict = opportunities.findBySourceAndNormalizedUrl(source, url)
+            .filter(found -> !found.id().equals(id)).isPresent();
+        boolean idConflict = candidate.externalId() != null
+            && opportunities.findBySourceAndExternalId(source, candidate.externalId())
+                .filter(found -> !found.id().equals(id)).isPresent();
+        if (urlConflict || idConflict) {
+            throw new ApiException(HttpStatus.CONFLICT, "identity_conflict", "O identificador ou o link pertence a outra oportunidade.");
+        }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (opportunity.edit(candidate.externalId(), candidate.originalUrl(), url, candidate.data(), now)) {
+            snapshots.save(new OpportunitySnapshot(opportunity, now));
+        }
+        return opportunity.view();
+    }
+
+    private static void validateBudget(OpportunityData data) {
+        if (!data.validBudget()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_budget", "O orçamento mínimo deve ser menor ou igual ao máximo.");
+        }
     }
 
     private static void validateText(ImportCandidate candidate) {
