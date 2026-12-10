@@ -132,7 +132,7 @@ export default function Portfolio() {
               <div className="row">{[["GitHub", data.github], ["Demonstração", data.demo]].map(([label, url]) =>
                 safeLink(url) && <a key={label} href={safeLink(url)!} className="link" target="_blank" rel="noopener noreferrer">{label} ↗</a>)}</div>
             </details>
-            <div className="row"><button className="btn" onClick={() => setEditor(project)}>Editar</button>
+            <div className="row"><button className="btn" onClick={() => { setEditor(project); setNotice(""); }}>Editar</button>
               {confirm === project.id ? <>
                 <button className="btn danger" disabled={busy} onClick={() => remove(project)}>Confirmar remoção</button>
                 <button className="btn" onClick={() => setConfirm(null)}>Cancelar remoção</button>

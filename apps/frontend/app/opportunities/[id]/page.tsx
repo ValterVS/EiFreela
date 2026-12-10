@@ -46,7 +46,7 @@ export default function OpportunityDetail() {
         <div className="row">
           <button className="btn" disabled={busy} aria-pressed={item.favorite} onClick={() => organize({ favorite: !item.favorite })}>{item.favorite ? "★ Favorita" : "☆ Favoritar"}</button>
           <button className="btn" disabled={busy} onClick={() => organize({ archived: !item.archived })}>{item.archived ? "Restaurar" : "Arquivar"}</button>
-          <button className="btn primary" onClick={() => setEditing(!editing)}>{editing ? "Cancelar edição" : "Editar"}</button>
+          <button className="btn primary" onClick={() => { setNotice(""); setEditing(!editing); }}>{editing ? "Cancelar edição" : "Editar"}</button>
         </div>
       </header>
       {editing ? sources?.value && <ImportForm sources={sources.value} item={item} onSaved={() => {
