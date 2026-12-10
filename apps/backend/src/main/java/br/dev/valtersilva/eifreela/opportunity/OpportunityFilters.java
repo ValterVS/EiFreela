@@ -17,18 +17,21 @@ record OpportunityFilters(
     @Size(max = 200) String q, @Size(max = 24) String source, @Size(max = 120) String category,
     OpportunityData.Status status, @PositiveOrZero @Digits(integer = 12, fraction = 2) BigDecimal minBudget,
     @PositiveOrZero @Digits(integer = 12, fraction = 2) BigDecimal maxBudget, Boolean archived, Boolean favorite,
-    @jakarta.validation.constraints.Pattern(regexp = "[A-Z]{3}") String currency, Order order
+    @jakarta.validation.constraints.Pattern(regexp = "[A-Z]{3}") String currency, Order order,
+    @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100) Integer minMatch,
+    @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(100) Integer minCoverage
 ) {
-    enum Order { OBSERVED, PUBLISHED, UPDATED }
+    enum Order { OBSERVED, PUBLISHED, UPDATED, MATCHING }
 
     PageRequest page(int page, int size) {
         String attribute = switch (order == null ? Order.OBSERVED : order) {
             case OBSERVED -> "lastObservedAt";
             case PUBLISHED -> "data.publishedAt";
             case UPDATED -> "updatedAt";
+            case MATCHING -> "matchingScore";
         };
         var validated = PageView.request(page, size, attribute);
-        return order == Order.PUBLISHED ? PageRequest.of(page, size) : validated;
+        return order == Order.PUBLISHED || order == Order.MATCHING ? PageRequest.of(page, size) : validated;
     }
 
     Specification<Opportunity> specification() {
@@ -60,6 +63,13 @@ record OpportunityFilters(
                 var date = data.<java.time.Instant>get("publishedAt");
                 query.orderBy(cb.asc(cb.<Integer>selectCase().when(cb.isNull(date), 1).otherwise(0)),
                     cb.desc(date), cb.asc(root.get("id")));
+            }
+            if (minMatch != null) terms.add(cb.ge(root.get("matchingScore"), minMatch));
+            if (minCoverage != null) terms.add(cb.ge(root.get("matchingCoverage"), minCoverage));
+            if (order == Order.MATCHING && query != null && query.getResultType() != Long.class) {
+                var score = root.<Integer>get("matchingScore");
+                query.orderBy(cb.asc(cb.<Integer>selectCase().when(cb.isNull(score), 1).otherwise(0)),
+                    cb.desc(score), cb.desc(root.get("matchingCoverage")), cb.asc(root.get("id")));
             }
             return cb.and(terms.toArray(Predicate[]::new));
         };
