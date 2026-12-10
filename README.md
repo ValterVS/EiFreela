@@ -1,6 +1,6 @@
 # EiFreela
 
-Central pessoal de oportunidades freelancer de Valter da Silva. A primeira versão importa anúncios manualmente, deduplica por origem, consulta projetos e registra mudanças relevantes. A aquisição automática da 99Freelas e da Workana está desabilitada. O formulário funciona sem serviços de IA, e-mail ou mensageria.
+Central pessoal de oportunidades freelancer de Valter da Silva. Organize projetos importados, registre seu perfil e portfólio e revise o histórico de cada oportunidade. O fluxo funciona com conteúdo fornecido pelo usuário. A aquisição automática da 99Freelas e da Workana está desabilitada.
 
 ## Executar localmente
 
@@ -13,7 +13,7 @@ Use Docker Engine com Compose v2 no Linux, ou Docker Desktop com contêineres Li
 
 O Compose publica apenas a interface em loopback. O backend atende em `8080` e o PostgreSQL em `5432` na rede interna do Compose. A interface encaminha as requisições para o backend, mantendo a mesma origem no navegador. O volume `pgdata` conserva os dados entre reinicializações. Use `docker compose ps` e `docker compose logs backend frontend postgres` para diagnóstico, e `docker compose down` para parar os serviços.
 
-Selecione **Outra origem**, forneça um link como `https://example.invalid/projeto`, um título e uma descrição sintéticos e importe. Abra o projeto na lista. Reimporte a mesma entrada para confirmar a deduplicação ou altere a descrição para registrar uma nova observação.
+Em **Oportunidades → Importar oportunidade**, cole um link e o texto do anúncio, prepare a revisão e confirme os campos. Para testar com dados sintéticos, use `https://example.invalid/projeto`, um título e uma descrição. A tabela permite pesquisar, filtrar, favoritar e arquivar. **Perfil profissional** inclui dados iniciais editáveis, competências e acesso ao portfólio. O controle **Tema** guarda a preferência no navegador.
 
 **Uso local.** A aplicação ainda não possui autenticação. Mantenha o vínculo de loopback e evite exposição via túnel ou proxy público. Informe apenas material que possa armazenar.
 
@@ -35,7 +35,13 @@ Para rodar fora do Compose, use um PostgreSQL de desenvolvimento próprio, confi
 | `GET /actuator/health` | Disponibilidade do backend |
 | `GET /api/v1/sources` | Origens cadastradas e estado operacional |
 | `POST /api/v1/opportunities/import` | JSON com `sourceCode`, `originalUrl`, `title` e `description`. Retorna `201` para `CREATED`, ou `200` para `UPDATED` e `DUPLICATE` |
-| `GET /api/v1/opportunities` | Lista ordenada pela última observação |
+| `GET /api/v1/overview` | Contagens, distribuição por fonte e importações recentes |
+| `GET /api/v1/opportunities` | Lista paginada e filtrável. Por padrão exibe as ativas por última observação |
+| `PATCH /api/v1/opportunities/{id}/organization` | Atualiza `favorite` e/ou `archived` |
+| `PUT /api/v1/opportunities/{id}` | Edita dados manuais por ID. Envie `expectedUpdate` com o `updatedAt` atual e `data` no formato da importação |
+| `GET\|PUT /api/v1/profile` | Consulta ou atualiza o perfil e suas competências. Para gravar, envie `revision` e `data` |
+| `GET\|POST /api/v1/profile/projects` | Lista ou cadastra projetos |
+| `PUT\|DELETE /api/v1/profile/projects/{id}` | Edita com `revision` e `data` ou remove com `revision` na query |
 | `GET /api/v1/opportunities/{id}` | Detalhes |
 | `GET /api/v1/opportunities/{id}/snapshots` | Histórico ordenado pelas observações mais recentes |
 
@@ -43,4 +49,6 @@ Campos opcionais da importação: `externalId`, `category`, `publishedAt` (ISO 8
 
 Listas retornam `items`, `page`, `size`, `totalElements` e `totalPages`. Use `page` a partir de zero e `size` de 1 a 100, com padrão de 20. Erros da API usam Problem Details. Conflito entre link e identificador resulta em `409`.
 
-A interface cobre importação, listagem e detalhes. O histórico é consultável pela API. Captura automática, perfil, IA, propostas e notificações ficam fora desta entrega.
+A listagem aceita `q`, `source`, `category`, `status`, `minBudget`, `maxBudget`, `currency`, `favorite`, `archived` e `order` (`OBSERVED`, `PUBLISHED`, `UPDATED`). Intervalos de orçamento são comparados por sobreposição com os valores conhecidos. Selecione a moeda para comparar valores dentro dela. A edição explícita pode limpar campos opcionais e preserva a data da última observação. Uma revisão desatualizada recebe `409`.
+
+A visão geral e os filtros usam dados do PostgreSQL. O portfólio oferece sugestões editáveis, com status, evidências e funcionalidades a confirmar. IA, propostas e notificações serão tratadas em etapas futuras.

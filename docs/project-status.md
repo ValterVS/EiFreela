@@ -1,20 +1,21 @@
 # Status do projeto
 
-**Etapa 01 · 10/12/2026.** Fundação local pronta para revisão na branch `feat/app-foundation`.
+**Etapa 02 · 10/12/2026.** Branch `feat/opportunity-workspace`, baseada na fundação validada do PR #1.
 
-- PostgreSQL 17 e Flyway, catálogo de fontes, importação manual, auditoria, deduplicação concorrente, consultas e histórico.
-- Interface inicial com disponibilidade do backend, formulário, lista, detalhes e retorno de erros. O histórico está disponível na API.
-- Docker Compose publica somente a porta local do frontend. GitHub Actions valida os aplicativos sem etapa de publicação.
+- Visão geral com dados do PostgreSQL, tema claro/escuro persistente e navegação responsiva.
+- Perfil, competências e portfólio editáveis. Valores, níveis e informações de projetos ficam a confirmar pelo proprietário.
+- Pesquisa, filtros, favoritos, arquivo, detalhes, edição e snapshots de oportunidades. A importação assistida interpreta dados explícitos colados pelo usuário.
+- Configurações exibem permissões e estado das fontes, com aquisição automática desabilitada.
 
 ## Validação
 
-- `mvn -B -ntp verify` com Java 21 e PostgreSQL via Testcontainers: 14 casos passaram.
-- `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (4 casos) e `npm run build`: passaram.
-- `docker compose config --quiet` e `docker compose up --build --wait` em projeto de teste isolado: os três serviços ficaram saudáveis. Foi preciso alimentar os caches do BuildKit com dependências baixadas pelo host, pois o Maven no contêiner não alcançou o registro da nuvem.
-- Chromium headless no Compose: tela carregou em viewport móvel; formulário criou, abriu, reimportou e atualizou uma oportunidade sintética; API retornou dois snapshots. A oportunidade persistiu após reiniciar o PostgreSQL.
+- `mvn -B -ntp verify` com PostgreSQL via Testcontainers: 20 testes passaram. O caso de migração aplicou V2 sobre V1 com dados sintéticos e verificou a retenção de oportunidades, snapshots e auditoria.
+- `npm ci`, lint, TypeScript, 5 testes Vitest e build Next.js passaram.
+- `docker compose config --quiet` e `docker compose up --build --wait` validados em projeto isolado. O build na nuvem usou caches do BuildKit alimentados pelo host.
+- Chromium headless exercitou a interface sobre a API e o banco, com dados sintéticos, nas dimensões desktop e mobile.
 
 ## Pendências
 
-A rede da nuvem impediu a consulta às fontes oficiais das duas plataformas. A autorização para coleta e tratamento do conteúdo permanece não verificada e a aquisição automática está desabilitada. As instruções de Windows foram preparadas para Docker Desktop, com execução validada no host Linux. A aplicação ainda depende de isolamento local porque não há autenticação.
+As permissões da 99Freelas e da Workana seguem sem verificação. A rede atual mantém a política restrita da Etapa 01 e não apresentou um novo canal autorizado. Perfil inicial e sugestões devem ser revisados pelo proprietário. A aplicação permanece local, com autenticação pendente para uma eventual exposição. A execução foi validada no Linux.
 
-A próxima etapa cobre interface, perfil profissional e oportunidades, após revisão do proprietário.
+A próxima etapa cobre compatibilidade e propostas, após revisão da Etapa 02.
