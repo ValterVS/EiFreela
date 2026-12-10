@@ -56,7 +56,9 @@ export default function Opportunities() {
         <label>Orçamento mínimo<input name="minBudget" type="number" min="0" step=".01" /></label>
         <label>Orçamento máximo<input name="maxBudget" type="number" min="0" step=".01" /></label>
         <label>Moeda<input name="currency" pattern="[A-Z]{3}" maxLength={3} placeholder="BRL" /></label>
-        <label>Ordenar por<select name="order"><option value="OBSERVED">Última observação</option><option value="PUBLISHED">Publicação</option><option value="UPDATED">Última atualização</option></select></label>
+        <label>Ordenar por<select name="order"><option value="OBSERVED">Última observação</option><option value="PUBLISHED">Publicação</option><option value="UPDATED">Última atualização</option><option value="MATCHING">Compatibilidade</option></select></label>
+        <label>Compatibilidade mínima<input name="minMatch" type="number" min="0" max="100" /></label>
+        <label>Cobertura mínima (%)<input name="minCoverage" type="number" min="0" max="100" /></label>
         <label>Favoritos<select name="favorite"><option value="">Todos</option><option value="true">Somente favoritos</option></select></label>
       </div>
       <div className="row"><button className="btn primary" type="submit">Aplicar filtros</button>
@@ -76,7 +78,7 @@ export default function Opportunities() {
         : !list?.value ? <p className="panel" role="status">Carregando oportunidades…</p>
         : !list.value.items.length ? <p className="panel muted">Nenhuma oportunidade para os filtros selecionados.</p>
         : <div className="table-wrap"><table className="responsive-table">
-          <thead><tr><th>Oportunidade</th><th>Status</th><th>Orçamento</th><th>Publicação</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Oportunidade</th><th>Status</th><th>Orçamento</th><th>Publicação</th><th>Compatibilidade</th><th>Ações</th></tr></thead>
           <tbody>{list.value.items.map(item => <tr key={item.id}>
             <td className="title-cell"><Link href={`/opportunities/${item.id}`} className="link">{item.data.title}</Link>
               <small>{sources?.value?.find(source => source.code === item.sourceCode)?.name ?? item.sourceCode}
@@ -84,6 +86,8 @@ export default function Opportunities() {
             <td data-label="Status"><span className="chip">{statusLabels[item.data.status ?? "UNKNOWN"]}</span></td>
             <td data-label="Orçamento">{budget(item.data)}</td>
             <td data-label="Publicação">{date(item.data.publishedAt)}</td>
+            <td data-label="Compatibilidade">{item.matchingStale ? <span>Desatualizada</span> : item.matchingScore == null
+              ? <span>Não avaliada</span> : <><strong>{item.matchingScore}/100</strong><small>{item.matchingCoverage}% de cobertura</small></>}</td>
             <td className="table-actions"><div className="row">
               <button className="btn favorite" aria-pressed={item.favorite} aria-label={`Favorito: ${item.data.title}`}
                 disabled={pending !== null} onClick={() => organize(item, { favorite: !item.favorite })}>{item.favorite ? "★" : "☆"}</button>

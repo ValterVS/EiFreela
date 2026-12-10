@@ -9,6 +9,12 @@ export function proxy(request: NextRequest) {
   if (!loopback.test(host) || crossOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
     return NextResponse.json({ code: "local_origin_required", detail: "O EiFreela aceita somente acesso local." }, { status: 403 });
   }
+  if (origin !== null && (request.nextUrl.pathname.startsWith("/api/v1/") || request.nextUrl.pathname === "/actuator/health")) {
+    // This browser origin was already checked against the public-facing loopback host.
+    const headers = new Headers(request.headers);
+    headers.delete("origin");
+    return NextResponse.next({ request: { headers } });
+  }
   return NextResponse.next();
 }
 

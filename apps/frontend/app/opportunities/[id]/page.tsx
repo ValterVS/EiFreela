@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { api, message, type Opportunity, type Page, type Snapshot, type Source } from "../../api";
+import { AnalysisPanel } from "../analysis-panel";
 import { ImportForm } from "../../import-form";
 import { budget, date, safeLink, statusLabels } from "../../presentation";
 import { json, useApi } from "../../use-api";
@@ -66,6 +67,7 @@ export default function OpportunityDetail() {
         </dl>
         {safeLink(item.originalUrl) && <div><a className="link" href={safeLink(item.originalUrl)!} target="_blank" rel="noopener noreferrer">Abrir anúncio original</a></div>}
       </section>}
+      <AnalysisPanel item={item} revision={revision} />
       <section className="panel compact">
         <h2>Histórico de alterações</h2>
         {history?.error ? <p role="alert" className="error">{history.error}</p> : !history?.value ? <p role="status">Carregando histórico…</p>
