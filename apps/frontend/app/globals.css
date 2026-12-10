@@ -123,3 +123,9 @@ details > :not(summary) { margin-top: 10px; }
   .responsive-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: .72rem; font-weight: 650; }
   .responsive-table .table-actions { grid-column: 1/-1; }
 }
+
+.choice { display: flex; align-items: flex-start; gap: 8px; }
+.choice input { width: auto; flex: 0 0 auto; margin-top: 4px; accent-color: var(--accent); }
+.analysis-metrics { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.analysis-metrics strong { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 1.2rem; }
+.evidence { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }

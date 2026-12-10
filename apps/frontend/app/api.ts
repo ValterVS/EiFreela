@@ -26,6 +26,9 @@ export type Opportunity = {
   createdAt: string;
   favorite: boolean;
   archived: boolean;
+  matchingScore?: number | null;
+  matchingCoverage?: number | null;
+  matchingStale?: boolean | null;
   lastObservedAt: string;
   data: OpportunityData;
 };

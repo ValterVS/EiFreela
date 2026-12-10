@@ -51,4 +51,21 @@ Listas retornam `items`, `page`, `size`, `totalElements` e `totalPages`. Use `pa
 
 A listagem aceita `q`, `source`, `category`, `status`, `minBudget`, `maxBudget`, `currency`, `favorite`, `archived` e `order` (`OBSERVED`, `PUBLISHED`, `UPDATED`). Intervalos de orçamento são comparados por sobreposição com os valores conhecidos. Selecione a moeda para comparar valores dentro dela. A edição explícita pode limpar campos opcionais e preserva a data da última observação. Uma revisão desatualizada recebe `409`.
 
-A visão geral e os filtros usam dados do PostgreSQL. O portfólio oferece sugestões editáveis, com status, evidências e funcionalidades a confirmar. IA, propostas e notificações serão tratadas em etapas futuras.
+A visão geral e os filtros usam dados do PostgreSQL. O portfólio oferece sugestões editáveis, com status, evidências e funcionalidades a confirmar. A Etapa 03 acrescenta análise local, extração opcional com IA e propostas para revisão humana.
+
+## Análise e propostas
+
+Abra uma oportunidade e selecione **Analisar localmente**. A pontuação usa os fatores verificáveis do perfil, do anúncio e do portfólio. A cobertura informa a soma dos pesos avaliáveis. Em **Configurações → IA e estilo comercial**, ajuste os pesos (total de 100%), o idioma, o tom, as preferências, os exemplos aprovados e os critérios de rascunho automático. A tabela de oportunidades aceita ordenação por compatibilidade e filtros mínimos de compatibilidade e cobertura. Análises desatualizadas ficam fora desses filtros.
+
+Crie um rascunho pela oportunidade e revise-o em **Propostas**. A edição cria nova versão, e a aprovação é interna. Copiar e abrir o anúncio são ações manuais.
+
+### OpenAI opcional
+
+- Defina `OPENAI_API_KEY`, `OPENAI_EXTRACTION_MODEL` e `OPENAI_ANALYSIS_MODEL` no ambiente do backend ou no `.env` ignorado pelo Git. Escolha modelos disponíveis na sua conta com suporte a Responses e Structured Outputs. O modelo de análise e propostas estrutura os rascunhos. Os cálculos de compatibilidade e valores são locais.
+- `EIFREELA_AI_TIMEOUT_SECONDS` tem padrão de 25 s. Os padrões de `EIFREELA_AI_OPERATION_TOKENS`, `EIFREELA_AI_DAILY_TOKENS` e `EIFREELA_AI_MONTHLY_TOKENS` são 24.000, 100.000 e 500.000. `EIFREELA_AI_MAX_OUTPUT_TOKENS` tem padrão de 2.400. Informe os preços USD por milhão para entrada e saída, por modelo, nas quatro variáveis `OPENAI_EXTRACTION_*_USD_PER_MILLION` e `OPENAI_ANALYSIS_*_USD_PER_MILLION`, se conhecidos.
+- Em ambiente com acesso a `api.openai.com`, reinicie o Compose, confirme os modelos em **IA e estilo comercial** e use uma oportunidade sintética que você possa compartilhar. Revise o trecho, autorize a chamada e confira fatos e evidências. Gere um rascunho e confira o registro local de consumo. Essa verificação real pode gerar cobrança.
+- Sem chave ou modelo, o cálculo local, ajustes comerciais e rascunhos manuais continuam disponíveis. O rascunho automático começa desabilitado e exige autorização adicional na análise elegível.
+
+Envie somente conteúdo cujo tratamento por terceiros esteja autorizado. Revise o trecho para remover nomes e identificadores pessoais. O servidor remove padrões de contato e credenciais detectáveis. Exemplos só entram no contexto após autorização e seleção por idioma e relevância. A API recebe `store: false`. Consulte a política de retenção aplicável à sua conta. As operações locais guardam associações, uso e respostas estruturadas validadas. A chave fica exclusivamente no backend.
+
+[Responses API](https://platform.openai.com/docs/api-reference/responses/create) · [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)

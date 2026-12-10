@@ -60,7 +60,7 @@ class IngestionIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
-        jdbc.execute("TRUNCATE opportunity_snapshots, import_records, opportunities");
+        jdbc.execute("TRUNCATE proposal_versions, proposals, intelligence_analyses, opportunity_snapshots, import_records, opportunities");
     }
 
     @Test
@@ -346,7 +346,7 @@ class IngestionIntegrationTest {
                 received_count, new_count, updated_count, duplicate_count)
             values (gen_random_uuid(), '00000000-0000-4000-8000-000000000003', 'MANUAL', now(), 'CREATED', 1, 1, 0, 0)
             """);
-        var upgraded = Flyway.configure().dataSource(dataSource).schemas("stage_one_fixture").load();
+        var upgraded = Flyway.configure().dataSource(dataSource).schemas("stage_one_fixture").target("2").load();
         upgraded.migrate();
         assertThat(jdbc.queryForMap("select title, favorite, archived from stage_one_fixture.opportunities where id = ?::uuid", id))
             .containsEntry("title", "Projeto da etapa anterior").containsEntry("favorite", false).containsEntry("archived", false);

@@ -31,6 +31,13 @@ public class Opportunity {
     private boolean favorite;
     private boolean archived;
 
+    @org.hibernate.annotations.Formula("(select m.score from latest_matching m where m.opportunity_id = id and not m.stale)")
+    private Integer matchingScore;
+    @org.hibernate.annotations.Formula("(select m.coverage from latest_matching m where m.opportunity_id = id and not m.stale)")
+    private Integer matchingCoverage;
+    @org.hibernate.annotations.Formula("(select m.stale from latest_matching m where m.opportunity_id = id)")
+    private Boolean matchingStale;
+
     protected Opportunity() {}
 
     public Opportunity(Source source, String externalId, String originalUrl, String normalizedUrl,
@@ -98,12 +105,12 @@ public class Opportunity {
 
     public View view() {
         return new View(id, source.code(), externalId, originalUrl, normalizedUrl, data, firstObservedAt,
-            lastObservedAt, createdAt, updatedAt, favorite, archived);
+            lastObservedAt, createdAt, updatedAt, favorite, archived, matchingScore, matchingCoverage, matchingStale);
     }
 
     public record State(String externalId, String originalUrl, String normalizedUrl, OpportunityData data) {}
 
     public record View(UUID id, String sourceCode, String externalId, String originalUrl, String normalizedUrl,
                        OpportunityData data, Instant firstObservedAt, Instant lastObservedAt,
-                       Instant createdAt, Instant updatedAt, boolean favorite, boolean archived) {}
+                       Instant createdAt, Instant updatedAt, boolean favorite, boolean archived, Integer matchingScore, Integer matchingCoverage, Boolean matchingStale) {}
 }
