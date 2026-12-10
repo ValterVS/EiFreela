@@ -1,104 +1,92 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Home from "./page";
-import type { Opportunity } from "./api";
+import ImportPage from "./opportunities/import/page";
+import { assisted, sourceFor } from "./opportunities/assisted";
+import { safeLink } from "./presentation";
+import { Shell } from "./shell";
 
-const row: Opportunity = {
-  id: "synthetic-id", sourceCode: "manual", originalUrl: "https://example.invalid/job", externalId: null,
-  firstObservedAt: "2025-02-01T12:00:00Z", lastObservedAt: "2025-02-01T12:00:00Z",
-  data: {
-    title: "Projeto sintético", description: "<script>texto literal</script>", category: null,
-    publishedAt: null, status: null, budgetMin: null, budgetMax: null, currency: null,
-    deadline: null, proposalCount: null, experienceLevel: null,
-  },
-};
+vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
-function mockApi(list: () => Promise<Response>, extra: (path: string, init?: RequestInit) => Response = () => {
-  throw new Error("Unexpected test request");
-}) {
-  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
-    if (path === "/actuator/health") return Response.json({ status: "UP" });
-    if (path === "/api/v1/sources") return Response.json([{ code: "manual", name: "Outra origem" }]);
-    if (path.startsWith("/api/v1/opportunities?")) return list();
-    return extra(path, init);
-  });
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
-}
-
-function page(items: Opportunity[] = []) {
-  return Response.json({ items, page: 0, totalElements: items.length, totalPages: items.length ? 1 : 0 });
-}
+const manual = { code: "manual", name: "Outra origem", feasibility: "APPROVED_WITH_RESERVATIONS",
+  operationalStatus: "MANUAL_ONLY", baseUrl: null, type: "MANUAL" };
+const emptyOverview = { counts: { total: 0, open: 0, favorites: 0 }, distribution: [], recent: [], sources: [manual] };
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
 });
 
 describe("EiFreela", () => {
-  it("shows loading before the empty state and displays backend health", async () => {
+  it("shows loading and then real dashboard totals with source availability", async () => {
     let complete!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => { complete = resolve; });
-    mockApi(() => pending);
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      if (path === "/actuator/health") return Response.json({ status: "UP" });
+      expect(path).toBe("/api/v1/overview");
+      return pending;
+    }));
     render(<Home />);
-    expect(screen.getByText("Carregando oportunidades…")).toBeTruthy();
+    expect(screen.getByText("Carregando a visão geral…")).toBeTruthy();
     await screen.findByText("Backend disponível");
-    await act(async () => { complete(page()); });
-    expect(screen.getByText(/Nenhuma oportunidade importada/)).toBeTruthy();
+    await act(async () => { complete(Response.json(emptyOverview)); });
+    expect(screen.getByText("Nenhuma oportunidade importada.")).toBeTruthy();
+    expect(screen.getByText("Importação assistida")).toBeTruthy();
   });
 
-  it("loads a selected opportunity and renders its description as text", async () => {
-    mockApi(async () => page([row]), (path) => {
-      expect(path).toBe("/api/v1/opportunities/synthetic-id");
-      return Response.json(row);
-    });
-    const { container } = render(<Home />);
-    fireEvent.click(await screen.findByRole("button", { name: /Projeto sintético/ }));
-    await screen.findByText("<script>texto literal</script>");
-    expect(container.querySelector("script")).toBeNull();
-    expect(screen.getByRole("link", { name: "Abrir anúncio original" }).getAttribute("href")).toBe(row.originalUrl);
-  });
-
-  it("retries a list error and clears it after a successful response", async () => {
-    const listing = vi.fn<() => Promise<Response>>()
+  it("retries a dashboard error", async () => {
+    const overview = vi.fn<() => Promise<Response>>()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(page());
-    mockApi(listing);
+      .mockResolvedValueOnce(Response.json(emptyOverview));
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => path === "/actuator/health"
+      ? Response.json({ status: "UP" }) : overview()));
     render(<Home />);
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
-    await screen.findByText(/Nenhuma oportunidade importada/);
+    await screen.findByText("Nenhuma oportunidade importada.");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps the form on an import error and refreshes the list on success", async () => {
-    let count = 0;
-    const fetch = mockApi(async () => page(count === 2 ? [row] : []), (path, init) => {
+  it("uses only explicit fields and an exact platform domain", () => {
+    expect(assisted("Título: Revisar API\nCategoria: Integração\nDescrição: Primeira linha\nOrçamento a combinar"))
+      .toEqual({ title: "Revisar API", category: "Integração", description: "Primeira linha\nOrçamento a combinar" });
+    expect(assisted("Texto sem estrutura")).toEqual({ description: "Texto sem estrutura" });
+    expect(sourceFor("https://www.99freelas.com.br/project/sintetico")).toBe("99freelas");
+    expect(sourceFor("https://workana.com.outro.invalid/")).toBe("manual");
+    expect(safeLink("javascript:alert(1)")).toBeNull();
+    expect(safeLink("https://user:secret@example.invalid")).toBeNull();
+  });
+
+  it("reviews pasted data locally before requesting import and reports errors without losing input", async () => {
+    const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/sources") return Response.json([manual]);
       expect(path).toBe("/api/v1/opportunities/import");
-      expect(init?.method).toBe("POST");
       expect(JSON.parse(String(init?.body))).toEqual({
-        sourceCode: "manual", originalUrl: row.originalUrl, title: row.data.title, description: "Descrição",
+        sourceCode: "manual", originalUrl: "https://example.invalid/job", title: "Sintético", description: "Texto.",
       });
-      count++;
-      return count === 1
-        ? new Response(JSON.stringify({ detail: "O link não corresponde à plataforma." }), {
-          status: 400, headers: { "Content-Type": "application/problem+json" },
-        })
-        : Response.json({ outcome: "CREATED", opportunity: row }, { status: 201 });
+      return new Response(JSON.stringify({ detail: "Link recusado." }), {
+        status: 400, headers: { "content-type": "application/problem+json" },
+      });
     });
-    render(<Home />);
+    vi.stubGlobal("fetch", fetch);
+    render(<ImportPage />);
     await screen.findByRole("option", { name: "Outra origem" });
-    fireEvent.change(screen.getByLabelText("Origem"), { target: { value: "manual" } });
-    fireEvent.change(screen.getByLabelText("Link original"), { target: { value: row.originalUrl } });
-    fireEvent.change(screen.getByLabelText("Título"), { target: { value: row.data.title } });
-    fireEvent.change(screen.getByLabelText("Descrição"), { target: { value: "Descrição" } });
-    const button = screen.getByRole("button", { name: "Importar oportunidade" });
-    fireEvent.click(button);
-    await screen.findByText("O link não corresponde à plataforma.");
-    expect((screen.getByLabelText("Título") as HTMLInputElement).value).toBe(row.data.title);
-    fireEvent.click(button);
-    await screen.findByText("Oportunidade importada.");
-    await screen.findByRole("button", { name: /Projeto sintético/ });
-    await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.endsWith("/import"))).toHaveLength(2));
+    fireEvent.change(screen.getByLabelText("Link do anúncio"), { target: { value: "https://example.invalid/job" } });
+    fireEvent.change(screen.getByLabelText("Texto copiado"), { target: { value: "Título: Sintético\nDescrição: Texto." } });
+    fireEvent.click(screen.getByRole("button", { name: "Preparar revisão" }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Importar oportunidade" }));
+    await screen.findByText("Link recusado.");
+    expect((screen.getByLabelText("Título") as HTMLInputElement).value).toBe("Sintético");
+  });
+
+  it("persists selected theme and marks active navigation", () => {
+    render(<Shell><p>Conteúdo</p></Shell>);
+    expect(screen.getByRole("link", { name: "Visão geral" }).getAttribute("aria-current")).toBe("page");
+    fireEvent.change(screen.getByRole("combobox", { name: "Tema" }), { target: { value: "dark" } });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("eifreela-theme")).toBe("dark");
   });
 });
