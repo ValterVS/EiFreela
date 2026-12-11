@@ -23,3 +23,25 @@ Em 10/12/2026, uma consulta HTTPS não autenticada por URL retornou `CONNECT 403
 A classificação da importação assistida cobre o fluxo local, sem conceder direitos sobre conteúdo das plataformas. Para ambas as plataformas, acesso público efetivo, permissão de coleta automática, retenção de conteúdo de terceiros, tratamento por IA e reutilização comercial permanecem **UNVERIFIED** separadamente. Limites, políticas de automação e orientações de robots.txt também ficaram sem confirmação. Uma resposta pública ou uma diretiva do robots.txt não constitui autorização contratual.
 
 Nenhuma prova de conceito de aquisição foi autorizada ou executada. A aquisição automática permanece desabilitada para ambas as fontes. Para reavaliar, consulte termos e documentação oficiais de cada plataforma com acesso regular e obtenha autorização explícita para o método de aquisição e o tratamento pretendido. Validação do EiFreela usa dados sintéticos.
+
+## Etapa 04
+
+A configuração de rede do ambiente continuou sem novos destinos autorizados para as plataformas. As sondagens anteriores de 99Freelas e Workana não foram repetidas. A investigação de descoberta de URLs acrescentou duas rotas oficiais candidatas. Em 10/12/2026, no fuso do proprietário, o proxy recusou a conexão de ambas (HTTP CONNECT 403). Capacidade atual, termos e cobertura desses serviços ficaram **UNVERIFIED**. Uma futura API de busca precisaria de autorização própria e daria cobertura parcial. A descoberta de um link não concede direitos sobre o conteúdo do anúncio. [Brave Search API](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started) · [Google Programmable Search](https://developers.google.com/custom-search/v1/overview)
+
+O [diagnóstico local](../scripts/check-sources.ps1) testa apenas a conectividade com páginas de documentação e `robots.txt` indicados. Para confirmar autorização, compare resultados com documentação oficial acessada normalmente e registre as permissões e os limites do método. A configuração de frequência fica disponível apenas quando houver uma origem autorizada com integração real. A aquisição automática permanece desabilitada.
+
+## Auditoria final
+
+Em 11/12/2026, o diagnóstico PowerShell executou uma consulta HEAD por destino. As seis respostas tiveram status de origem `000`, túnel `CONNECT 403` e saída curl 56. Consultas GET para as rotas candidatas de termos também foram recusadas no túnel. O ambiente selecionado é Linux gerenciado. A rede e o computador Windows do proprietário ainda precisam ser verificados. [Script de diagnóstico](../scripts/check-sources.ps1)
+
+| Plataforma | Documentos e caminhos sondados | Conclusão |
+| --- | --- | --- |
+| 99Freelas | [Rota candidata de termos](https://www.99freelas.com.br/termos-de-uso), [robots.txt](https://www.99freelas.com.br/robots.txt) | Host bloqueado no proxy. Rota canônica, anúncios públicos, APIs, feeds, notificações, frequência, retenção e autorização continuam sem confirmação. |
+| Workana | [Rota candidata de termos](https://www.workana.com/terms), [central de ajuda](https://help.workana.com/hc/pt), [robots.txt](https://www.workana.com/robots.txt) | Mesma limitação. O status do proxy não fornece evidência da política da Workana. |
+
+A investigação de descoberta de links confirmou artefatos oficiais por um caminho de acesso regular:
+
+- **Brave Search API.** A documentação do cliente oficial descreve busca web, retorno de URLs, autenticação por chave e acesso condicionado ao plano. O [painel de documentação](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started) foi bloqueado no túnel. Preço, cotas, atualização do índice, direitos de armazenamento e cobertura específica das plataformas seguem sem confirmação. [Cliente oficial da Brave](https://github.com/brave/brave-search-mcp-server)
+- **Google Custom Search JSON API.** O [documento de descoberta oficial](https://github.com/googleapis/google-api-go-client/blob/main/customsearch/v1/customsearch-api.json) confirma o contrato v1, parâmetros de busca e URLs nos resultados. A [página do serviço](https://developers.google.com/custom-search/v1/overview) foi bloqueada no túnel. Disponibilidade comercial para novas contas, preços, cotas, frequência de indexação, direitos e cobertura efetiva seguem sem confirmação.
+
+A ordem recomendada permanece API/feed oficial com autorização explícita, páginas públicas com permissão específica, APIs de descoberta de links conforme plano e licença, importação assistida, e e-mail complementar. Nenhuma consulta automatizada foi feita às páginas de anúncios. A prova de conceito com anúncios reais depende de um método autorizado. **Prospecção automatizada: BLOCKED nas duas plataformas.** A importação assistida permanece disponível para conteúdo cujo tratamento o proprietário tenha autorização para realizar.

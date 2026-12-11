@@ -1,4 +1,8 @@
-export type Source = { code: string; name: string };
+export type Source = {
+  code: string; name: string; baseUrl: string | null; type: "MANUAL" | "PLATFORM";
+  feasibility: "APPROVED" | "APPROVED_WITH_RESERVATIONS" | "BLOCKED" | "UNVERIFIED";
+  operationalStatus: "MANUAL_ONLY" | "AUTOMATED";
+};
 export type OpportunityData = {
   title: string;
   description: string;
@@ -18,10 +22,22 @@ export type Opportunity = {
   externalId: string | null;
   originalUrl: string;
   firstObservedAt: string;
+  updatedAt: string;
+  createdAt: string;
+  favorite: boolean;
+  archived: boolean;
+  matchingScore?: number | null;
+  matchingCoverage?: number | null;
+  matchingStale?: boolean | null;
   lastObservedAt: string;
   data: OpportunityData;
 };
-export type OpportunityPage = { items: Opportunity[]; page: number; totalElements: number; totalPages: number };
+export type Page<T> = { items: T[]; page: number; totalElements: number; totalPages: number };
+export type OpportunityPage = Page<Opportunity>;
+export type Snapshot = {
+  id: string; observedAt: string;
+  state: { originalUrl: string; externalId: string | null; data: OpportunityData };
+};
 export type ImportResult = { outcome: "CREATED" | "UPDATED" | "DUPLICATE"; opportunity: Opportunity };
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {

@@ -24,9 +24,13 @@ public class OpportunitySnapshot {
     protected OpportunitySnapshot() {}
 
     public OpportunitySnapshot(Opportunity opportunity) {
+        this(opportunity, opportunity.lastObservedAt());
+    }
+
+    public OpportunitySnapshot(Opportunity opportunity, Instant recordedAt) {
         this.id = UUID.randomUUID();
         this.opportunity = opportunity;
-        this.observedAt = opportunity.lastObservedAt();
+        this.observedAt = recordedAt;
         this.state = opportunity.state();
     }
 

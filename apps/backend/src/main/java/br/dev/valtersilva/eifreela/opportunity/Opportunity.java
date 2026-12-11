@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "opportunities")
 public class Opportunity {
     @Id
@@ -27,6 +28,15 @@ public class Opportunity {
     private Instant lastObservedAt;
     private Instant createdAt;
     private Instant updatedAt;
+    private boolean favorite;
+    private boolean archived;
+
+    @org.hibernate.annotations.Formula("(select m.score from latest_matching m where m.opportunity_id = id and not m.stale)")
+    private Integer matchingScore;
+    @org.hibernate.annotations.Formula("(select m.coverage from latest_matching m where m.opportunity_id = id and not m.stale)")
+    private Integer matchingCoverage;
+    @org.hibernate.annotations.Formula("(select m.stale from latest_matching m where m.opportunity_id = id)")
+    private Boolean matchingStale;
 
     protected Opportunity() {}
 
@@ -61,6 +71,18 @@ public class Opportunity {
         return changed;
     }
 
+    public boolean edit(String externalId, String originalUrl, String normalizedUrl, OpportunityData replacement, Instant now) {
+        Instant previousObservation = lastObservedAt;
+        boolean changed = observe(externalId, originalUrl, normalizedUrl, replacement, now);
+        lastObservedAt = previousObservation;
+        if (!this.originalUrl.equals(originalUrl)) {
+            this.originalUrl = originalUrl;
+            updatedAt = now;
+            return true;
+        }
+        return changed;
+    }
+
     public UUID id() {
         return id;
     }
@@ -83,12 +105,12 @@ public class Opportunity {
 
     public View view() {
         return new View(id, source.code(), externalId, originalUrl, normalizedUrl, data, firstObservedAt,
-            lastObservedAt, createdAt, updatedAt);
+            lastObservedAt, createdAt, updatedAt, favorite, archived, matchingScore, matchingCoverage, matchingStale);
     }
 
     public record State(String externalId, String originalUrl, String normalizedUrl, OpportunityData data) {}
 
     public record View(UUID id, String sourceCode, String externalId, String originalUrl, String normalizedUrl,
                        OpportunityData data, Instant firstObservedAt, Instant lastObservedAt,
-                       Instant createdAt, Instant updatedAt) {}
+                       Instant createdAt, Instant updatedAt, boolean favorite, boolean archived, Integer matchingScore, Integer matchingCoverage, Boolean matchingStale) {}
 }

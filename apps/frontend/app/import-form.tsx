@@ -1,28 +1,45 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { api, message, type ImportResult, type Source } from "./api";
+import { api, message, type ImportResult, type Opportunity, type Source } from "./api";
+import { json } from "./use-api";
+import { assisted, sourceFor } from "./opportunities/assisted";
 
-const outcomes = {
-  CREATED: "Oportunidade importada.",
-  UPDATED: "Oportunidade atualizada.",
-  DUPLICATE: "Esta oportunidade já estava registrada.",
-};
+const outcomes = { CREATED: "Oportunidade importada.", UPDATED: "Oportunidade atualizada.", DUPLICATE: "Esta oportunidade já estava registrada." };
 
-export function ImportForm({ sources, onImported }: { sources: Source[]; onImported: () => void }) {
+function localDate(value: string | null | undefined) {
+  if (!value) return "";
+  const parsed = new Date(value);
+  return new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function ImportForm({ sources, item, onSaved }: {
+  sources: Source[]; item?: Opportunity; onSaved: (item: Opportunity) => void;
+}) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [pasted, setPasted] = useState("");
+  const [pasteUrl, setPasteUrl] = useState("");
+  const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const data = item?.data;
+  const initialDate = localDate(data?.publishedAt);
+
+  function prepare() {
+    setDraft({ ...assisted(pasted), originalUrl: pasteUrl.trim(), sourceCode: sourceFor(pasteUrl.trim()) });
+    setFormKey(formKey + 1);
+    setReviewed(true);
+    setFeedback(null);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const entries = new FormData(form);
+    const entries = new FormData(event.currentTarget);
     const text = (name: string) => String(entries.get(name) ?? "").trim();
     const payload: Record<string, string | number> = {
-      sourceCode: text("sourceCode"), originalUrl: text("originalUrl"),
-      title: text("title"), description: text("description"),
+      sourceCode: text("sourceCode"), originalUrl: text("originalUrl"), title: text("title"), description: text("description"),
     };
-
     for (const name of ["externalId", "category", "status", "currency", "deadline", "experienceLevel"]) {
       const value = text(name);
       if (value) payload[name] = value;
@@ -31,20 +48,20 @@ export function ImportForm({ sources, onImported }: { sources: Source[]; onImpor
       const value = text(name);
       if (value) payload[name] = Number(value);
     }
-
-    setSaving(true);
     setFeedback(null);
+    setSaving(true);
     try {
-      const date = text("publishedAt");
-      if (date) payload.publishedAt = new Date(date).toISOString();
-      const result = await api<ImportResult>("/api/v1/opportunities/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      setFeedback({ error: false, text: outcomes[result.outcome] });
-      form.reset();
-      onImported();
+      const published = text("publishedAt");
+      if (published) payload.publishedAt = item && data?.publishedAt && published === initialDate
+        ? data.publishedAt : new Date(published).toISOString();
+      if (item) {
+        const updated = await api<Opportunity>(`/api/v1/opportunities/${item.id}`, json("PUT", { expectedUpdate: item.updatedAt, data: payload }));
+        onSaved(updated);
+      } else {
+        const result = await api<ImportResult>("/api/v1/opportunities/import", json("POST", payload));
+        setFeedback({ error: false, text: outcomes[result.outcome] });
+        onSaved(result.opportunity);
+      }
     } catch (error) {
       setFeedback({ error: true, text: message(error) });
     } finally {
@@ -52,43 +69,47 @@ export function ImportForm({ sources, onImported }: { sources: Source[]; onImpor
     }
   }
 
-  return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <fieldset disabled={saving} className="grid gap-4 disabled:opacity-70">
-        <label>Origem
-          <select name="sourceCode" required defaultValue="">
+  return <div className="stack">
+    {!item && <section className="panel compact">
+      <h2>Importação assistida</h2>
+      <label>Link do anúncio<input type="url" value={pasteUrl} onChange={event => setPasteUrl(event.target.value)} maxLength={1500} /></label>
+      <label>Texto copiado<textarea value={pasted} onChange={event => setPasted(event.target.value)} rows={4} maxLength={15000}
+        placeholder={"Título: Integração de pagamentos\nCategoria: Desenvolvimento web\nDescrição: …"} /></label>
+      <div className="row"><button className="btn" type="button" disabled={!pasted.trim() && !pasteUrl.trim()} onClick={prepare}>Preparar revisão</button>
+        {reviewed && <p role="status" className="muted">Confira os campos identificados antes de importar.</p>}</div>
+    </section>}
+    <form className="panel compact" key={formKey} onSubmit={submit}>
+      <h2>{item ? "Editar oportunidade" : "Dados da oportunidade"}</h2>
+      <fieldset className="compact" disabled={saving}>
+        <div className="grid-two">
+          <label>Origem<select name="sourceCode" required defaultValue={item?.sourceCode ?? draft.sourceCode ?? ""}>
             <option value="" disabled>Selecione a origem</option>
-            {sources.map((source) => <option key={source.code} value={source.code}>{source.name}</option>)}
-          </select>
-        </label>
-        <label>Link original<input name="originalUrl" type="url" placeholder="https://" required maxLength={1500} /></label>
-        <label>Título<input name="title" required maxLength={200} /></label>
-        <label>Descrição<textarea name="description" rows={4} required maxLength={12000} /></label>
-        <details className="border-t border-[#e0e5df] pt-3">
-          <summary className="text-sm font-semibold text-[#26624e]">Dados complementares</summary>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-            <label>ID externo<input name="externalId" maxLength={120} /></label>
-            <label>Categoria<input name="category" maxLength={120} /></label>
-            <label>Orçamento mínimo<input name="budgetMin" type="number" min={0} step=".01" max="999999999999.99" /></label>
-            <label>Orçamento máximo<input name="budgetMax" type="number" min={0} step=".01" max="999999999999.99" /></label>
-            <label>Moeda<input name="currency" pattern="[A-Za-z]{3}" maxLength={3} placeholder="BRL" /></label>
-            <label>Prazo<input name="deadline" maxLength={120} /></label>
-            <label>Propostas<input name="proposalCount" type="number" min={0} max={2147483647} /></label>
-            <label>Nível de experiência<input name="experienceLevel" maxLength={80} /></label>
-            <label>Publicação<input name="publishedAt" type="datetime-local" /></label>
-            <label>Status<select name="status" defaultValue="">
-              <option value="">Não informado</option><option value="OPEN">Aberta</option>
-              <option value="CLOSED">Encerrada</option><option value="UNKNOWN">Desconhecido</option>
+            {sources.filter(source => !item || source.code === item.sourceCode).map(source => <option key={source.code} value={source.code}>{source.name}</option>)}
+          </select></label>
+          <label>Link original<input name="originalUrl" type="url" required maxLength={1500} defaultValue={item?.originalUrl ?? draft.originalUrl} /></label>
+        </div>
+        <label>Título<input name="title" required maxLength={200} defaultValue={data?.title ?? draft.title} /></label>
+        <label>Descrição<textarea name="description" rows={5} required maxLength={12000} defaultValue={data?.description ?? draft.description} /></label>
+        <details open={item ? true : undefined}>
+          <summary>Dados complementares</summary>
+          <div className="grid-two">
+            <label>ID externo<input name="externalId" maxLength={120} defaultValue={item?.externalId ?? draft.externalId} /></label>
+            <label>Categoria<input name="category" maxLength={120} defaultValue={data?.category ?? draft.category} /></label>
+            <label>Orçamento mínimo<input name="budgetMin" type="number" min="0" step=".01" max="999999999999.99" defaultValue={data?.budgetMin ?? ""} /></label>
+            <label>Orçamento máximo<input name="budgetMax" type="number" min="0" step=".01" max="999999999999.99" defaultValue={data?.budgetMax ?? ""} /></label>
+            <label>Moeda<input name="currency" pattern="[A-Za-z]{3}" maxLength={3} defaultValue={data?.currency ?? ""} placeholder="BRL" /></label>
+            <label>Prazo<input name="deadline" maxLength={120} defaultValue={data?.deadline ?? draft.deadline} /></label>
+            <label>Propostas<input name="proposalCount" type="number" min="0" max="2147483647" defaultValue={data?.proposalCount ?? ""} /></label>
+            <label>Nível de experiência<input name="experienceLevel" maxLength={80} defaultValue={data?.experienceLevel ?? draft.experienceLevel} /></label>
+            <label>Publicação<input name="publishedAt" type="datetime-local" defaultValue={initialDate} /></label>
+            <label>Status<select name="status" defaultValue={data?.status ?? ""}>
+              <option value="">Não informado</option><option value="OPEN">Aberta</option><option value="CLOSED">Encerrada</option><option value="UNKNOWN">Desconhecido</option>
             </select></label>
           </div>
         </details>
-        <button disabled={saving} className="rounded-lg bg-[#204f3f] px-4 py-2.5 font-semibold text-white hover:bg-[#173c30]">
-          {saving ? "Importando…" : "Importar oportunidade"}
-        </button>
+        <div><button className="btn primary" disabled={saving}>{saving ? "Salvando…" : item ? "Salvar alterações" : "Importar oportunidade"}</button></div>
       </fieldset>
-      {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "text-sm text-[#952b2b]" : "text-sm text-[#26624e]"}>
-        {feedback.text}
-      </p>}
+      {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "error" : "success"}>{feedback.text}</p>}
     </form>
-  );
+  </div>;
 }

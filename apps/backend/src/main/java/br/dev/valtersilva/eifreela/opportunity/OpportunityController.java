@@ -3,6 +3,11 @@ package br.dev.valtersilva.eifreela.opportunity;
 import br.dev.valtersilva.eifreela.shared.ApiException;
 import br.dev.valtersilva.eifreela.shared.PageView;
 import java.util.UUID;
+import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,9 +29,24 @@ class OpportunityController {
     }
 
     @GetMapping
-    PageView<Opportunity.View> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return PageView.from(opportunities.findAll(PageView.request(page, size, "lastObservedAt")).map(Opportunity::view));
+    PageView<Opportunity.View> list(@Valid @ModelAttribute OpportunityFilters filters,
+                                    @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        return PageView.from(opportunities.findAll(filters.specification(), filters.page(page, size)).map(Opportunity::view));
     }
+
+    @PatchMapping(value = "/{id}/organization", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Transactional
+    Opportunity.View organize(@PathVariable UUID id, @RequestBody Organization input) {
+        if (input.favorite() == null && input.archived() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "empty_organization", "Informe favorito ou arquivado.");
+        }
+        if (opportunities.organize(id, input.favorite(), input.archived()) == 0) {
+            throw notFound();
+        }
+        return detail(id);
+    }
+
+    record Organization(Boolean favorite, Boolean archived) {}
 
     @GetMapping("/{id}")
     Opportunity.View detail(@PathVariable UUID id) {
