@@ -64,10 +64,10 @@ class IntelligenceIntegrationTest {
 
     @BeforeEach
     void reset() {
-        jdbc.execute("truncate proposal_versions, proposals, proposal_examples, intelligence_analyses, ai_operations, opportunity_snapshots, import_records, opportunities, portfolio_projects");
+        jdbc.execute("truncate commercial_notifications, commercial_application_events, commercial_applications, commercial_processing, proposal_versions, proposals, proposal_examples, intelligence_analyses, ai_operations, opportunity_snapshots, import_records, opportunities, portfolio_projects");
         jdbc.update("""
             update intelligence_settings set criteria_revision = 0, portfolio_revision = 0, revision = 0,
-                data = jsonb_set(jsonb_set(jsonb_set(data, '{autoDraft}', 'false'), '{minScore}', '75'), '{minCoverage}', '70') where id = 1
+                data = jsonb_set(jsonb_set(jsonb_set(jsonb_set(data, '{autoDraft}', 'false'), '{minScore}', '75'), '{minCoverage}', '70'), '{style,language}', '"PT_BR"') where id = 1
             """);
         jdbc.update("""
             update professional_profile set revision = 0,
@@ -198,14 +198,19 @@ class IntelligenceIntegrationTest {
         assertThat(id).isNotBlank();
         assertThat(fake.request.input()).contains("Comunicação direta").doesNotContain("EXEMPLO PRIVADO", "valtersilva.dev.br");
         mvc.perform(get(API + "/proposals/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DRAFT"))
-            .andExpect(jsonPath("$.current.data.text").value(org.hamcrest.Matchers.containsString("Minha sugestão")));
+            .andExpect(jsonPath("$.current.data.text").value(org.hamcrest.Matchers.containsString("Posso ajudar com a integração.")))
+            .andExpect(jsonPath("$.current.data.text").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("“Implementar"))));
         change(id, 1, "APPROVE", null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
         change(id, 2, "SAVE", Map.of("text", "Revisão manual sintética", "language", "PT_BR", "value", 150, "days", 7))
             .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.history.length()").value(3));
+        jdbc.update("""
+            update intelligence_settings set data = jsonb_set(data, '{style,language}', '"EN"') where id=1
+            """);
         mvc.perform(post(path + "/proposals/generate").contentType("application/json").content(payload(Map.of(
             "authorized", true, "snapshotId", initial.path("snapshotId").asText(), "analysisId", auto.at("/analysis/latest/id").asText(),
             "excerpt", EXCERPT, "proposalId", id, "revision", 3))))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(4)).andExpect(jsonPath("$.history[2].status").value("APPROVED"));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(4)).andExpect(jsonPath("$.history[2].status").value("APPROVED"))
+            .andExpect(jsonPath("$.current.data.text").value(org.hamcrest.Matchers.containsString("I can help with the integration.")));
         change(id, 4, "ARCHIVE", null).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ARCHIVED"));
     }
 

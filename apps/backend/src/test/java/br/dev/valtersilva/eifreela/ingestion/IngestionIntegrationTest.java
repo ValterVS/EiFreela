@@ -60,7 +60,7 @@ class IngestionIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
-        jdbc.execute("TRUNCATE proposal_versions, proposals, intelligence_analyses, opportunity_snapshots, import_records, opportunities");
+        jdbc.execute("TRUNCATE commercial_notifications, commercial_application_events, commercial_applications, commercial_processing, proposal_versions, proposals, intelligence_analyses, opportunity_snapshots, import_records, opportunities");
     }
 
     @Test
