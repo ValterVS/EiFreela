@@ -22,8 +22,16 @@ class NotificationSettings {
     NotificationSettings(JdbcTemplate jdbc, CommercialData json) { this.jdbc = jdbc; this.json = json; }
 
     View get() {
-        return jdbc.queryForObject("select revision, data::text from commercial_settings where id = 1", (rs, row) ->
-            new View(rs.getLong("revision"), json.read(rs.getString("data"), Data.class)));
+        return read("");
+    }
+
+    View lockForDelivery() {
+        return read(" for share");
+    }
+
+    private View read(String lock) {
+        return jdbc.queryForObject("select revision, data::text from commercial_settings where id = 1" + lock,
+            (rs, row) -> new View(rs.getLong("revision"), json.read(rs.getString("data"), Data.class)));
     }
 
     @Transactional
@@ -39,9 +47,21 @@ class NotificationSettings {
             throw CommercialData.error(HttpStatus.CONFLICT, "stale_revision", "As preferências mudaram. Recarregue a tela.");
         }
         if (current.data().telegram() != data.telegram()) {
-            jdbc.update("update commercial_notifications set telegram_state='SKIPPED' where telegram_state in ('PENDING','RETRY')");
+            jdbc.update("""
+                update commercial_notifications set telegram_state='SKIPPED',lease_until=null
+                where telegram_state in ('PENDING','RETRY','CLAIMED')
+                """);
+        } else if (!sameSchedule(current.data(), data)) {
+            // Pending events can be reconsidered immediately; keep backoff on failed attempts.
+            jdbc.update("update commercial_notifications set next_attempt=clock_timestamp() where telegram_state='PENDING'");
         }
         return get();
+    }
+
+    private static boolean sameSchedule(Data first, Data next) {
+        return first.mode() == next.mode() && first.zone().equals(next.zone())
+            && first.quietStart().equals(next.quietStart()) && first.quietEnd().equals(next.quietEnd())
+            && first.digestTime().equals(next.digestTime());
     }
 
     enum Mode { IMMEDIATE, DIGEST }

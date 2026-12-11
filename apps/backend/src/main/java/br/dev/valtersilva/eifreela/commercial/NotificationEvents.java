@@ -57,14 +57,7 @@ class NotificationEvents {
     }
 
     private Entry map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
-        String link = rs.getString("original_url");
-        try {
-            link = WebUrl.normalize(link, null);
-            String host = java.net.URI.create(link).getHost();
-            if (!host.contains(".") || host.endsWith(".local") || host.matches("[0-9.]+")
-                || link.matches("(?i).*[?&](token|key|password|auth|session|email|access_token|signature)=.*")) link = null;
-        }
-        catch (br.dev.valtersilva.eifreela.shared.ApiException ex) { link = null; }
+        String link = shareableLink(rs.getString("original_url"));
         return new Entry(rs.getObject("id",UUID.class),Kind.valueOf(rs.getString("kind")),
             rs.getObject("opportunity_id",UUID.class),rs.getObject("application_id",UUID.class),rs.getObject("proposal_id",UUID.class),
             rs.getString("detail"), CommercialData.instant(rs,"created_at"), CommercialData.instant(rs,"read_at"),
@@ -74,6 +67,29 @@ class NotificationEvents {
             rs.getObject("proposal_count", Integer.class),rs.getObject("score",Integer.class),rs.getObject("coverage",Integer.class),
             rs.getObject("knowledge",Integer.class),rs.getString("reference"),rs.getObject("blockers",Integer.class),
             rs.getObject("pending_requirements",Integer.class),rs.getString("analysis"),rs.getString("proposal_state"));
+    }
+
+    static String shareableLink(String original) {
+        if (original == null) return null;
+        try {
+            String normalized = WebUrl.normalize(original, null);
+            var uri = java.net.URI.create(normalized);
+            String host = uri.getHost().replaceFirst("\\.+$", "");
+            if (!host.contains(".") || host.matches("[0-9.]+") || host.endsWith(".localhost")
+                || host.endsWith(".local") || host.endsWith(".localdomain")) return null;
+            if (sensitiveParameters(uri.getRawQuery()) || sensitiveParameters(uri.getRawFragment())) return null;
+            return normalized;
+        } catch (IllegalArgumentException | br.dev.valtersilva.eifreela.shared.ApiException ex) {
+            return null;
+        }
+    }
+
+    private static boolean sensitiveParameters(String value) {
+        if (value == null) return false;
+        String decoded = java.net.URLDecoder.decode(value, java.nio.charset.StandardCharsets.UTF_8);
+        return java.util.regex.Pattern.compile(
+            "(?i)(?:^|[?&;])(?:token|key|password|auth|session|email|access[_-]token|api[_-]key|session[_-]key|signature|sig)=")
+            .matcher(decoded).find();
     }
 
     enum Kind {

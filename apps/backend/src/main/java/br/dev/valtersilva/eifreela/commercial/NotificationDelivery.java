@@ -13,6 +13,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 class NotificationDelivery {
+    private static final int TELEGRAM_TEXT_LIMIT = 4096;
+    private static final String DIGEST_HEADER = "Resumo do EiFreela\n\n";
+
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final NotificationEvents events;
@@ -28,38 +31,53 @@ class NotificationDelivery {
     boolean configured() { return telegram.configured(); }
 
     void run() {
-        var config=settings.get().data();
-        List<NotificationEvents.Entry> batch=tx.execute(state -> claim(config));
-        if (batch.isEmpty()) return;
-        if (config.mode()==NotificationSettings.Mode.DIGEST) send(batch,true);
-        else batch.forEach(entry -> send(List.of(entry),false));
+        Batch batch = tx.execute(state -> claim(settings.lockForDelivery().data()));
+        if (batch.entries().isEmpty()) return;
+        if (batch.digest()) {
+            tx.executeWithoutResult(state -> send(batch.entries(), true));
+        } else {
+            for (var entry : batch.entries()) tx.executeWithoutResult(state -> send(List.of(entry), false));
+        }
     }
 
-    private List<NotificationEvents.Entry> claim(NotificationSettings.Data config) {
+    private Batch claim(NotificationSettings.Data config) {
         jdbc.update("""
             update commercial_notifications set telegram_state='UNCERTAIN',lease_until=null,error_code='delivery_interrupted'
             where telegram_state='CLAIMED' and lease_until<=clock_timestamp()
             """);
-        var batch=new ArrayList<NotificationEvents.Entry>();
-        Instant now=clock.instant();
+        boolean digest = config.mode() == NotificationSettings.Mode.DIGEST;
+        // Temporary transport loss pauses the queue. Revocation in settings cancels outstanding work.
+        if (!config.telegram() || !telegram.configured()) return new Batch(digest, List.of());
+
+        var batch = new ArrayList<NotificationEvents.Entry>();
+        Instant now = clock.instant();
+        Instant window = null;
+        int length = digest ? DIGEST_HEADER.length() : 0;
         for (var entry : events.pending()) {
-            if (!telegram.configured() || !eligible(config,entry)) {
-                jdbc.update("update commercial_notifications set telegram_state='SKIPPED' where id=?",entry.id());
+            if (!eligible(config, entry)) {
+                jdbc.update("update commercial_notifications set telegram_state='SKIPPED' where id=?", entry.id());
                 continue;
             }
-            Instant due=dueAt(entry.createdAt(),now,config);
+            Instant due = dueAt(entry.createdAt(), now, config);
             if (due.isAfter(now)) {
-                jdbc.update("update commercial_notifications set next_attempt=? where id=?",CommercialData.time(due),entry.id());
+                jdbc.update("update commercial_notifications set next_attempt=? where id=?", CommercialData.time(due), entry.id());
                 continue;
+            }
+            if (digest) {
+                Instant entryWindow = digestWindow(entry.createdAt(), config);
+                if (window != null && !window.equals(entryWindow)) continue;
+                length += message(entry).length() + (batch.isEmpty() ? 0 : 2);
+                if (length > TELEGRAM_TEXT_LIMIT) break;
+                window = entryWindow;
             }
             jdbc.update("""
                 update commercial_notifications set telegram_state='CLAIMED',attempts=attempts+1,
                     lease_until=clock_timestamp()+interval '2 minutes' where id=?
-                """,entry.id());
+                """, entry.id());
             batch.add(entry);
-            if (batch.size()==5) break;
+            if (!digest && batch.size() == 5) break;
         }
-        return batch;
+        return new Batch(digest, List.copyOf(batch));
     }
 
     static boolean eligible(NotificationSettings.Data config,NotificationEvents.Entry event) {
@@ -72,14 +90,16 @@ class NotificationDelivery {
         return true;
     }
 
-    static Instant dueAt(Instant created,Instant now,NotificationSettings.Data config) {
-        ZoneId zone=ZoneId.of(config.zone());
-        var start=created.atZone(zone);
-        Instant due=created;
-        if (config.mode()==NotificationSettings.Mode.DIGEST) {
-            due=start.toLocalDate().atTime(config.digestTime()).atZone(zone).toInstant();
-            if (due.isBefore(created)) due=start.toLocalDate().plusDays(1).atTime(config.digestTime()).atZone(zone).toInstant();
-        }
+    private static Instant digestWindow(Instant created, NotificationSettings.Data config) {
+        ZoneId zone = ZoneId.of(config.zone());
+        var day = created.atZone(zone).toLocalDate();
+        Instant due = day.atTime(config.digestTime()).atZone(zone).toInstant();
+        return due.isBefore(created) ? day.plusDays(1).atTime(config.digestTime()).atZone(zone).toInstant() : due;
+    }
+
+    static Instant dueAt(Instant created, Instant now, NotificationSettings.Data config) {
+        ZoneId zone = ZoneId.of(config.zone());
+        Instant due = config.mode() == NotificationSettings.Mode.DIGEST ? digestWindow(created, config) : created;
         if (now.isAfter(due)) due=now;
         var local=due.atZone(zone);
         LocalTime time=local.toLocalTime();
@@ -93,26 +113,62 @@ class NotificationDelivery {
         return day.atTime(quietEnd).atZone(zone).toInstant();
     }
 
-    private void send(List<NotificationEvents.Entry> batch,boolean digest) {
-        var current=settings.get().data();
-        var sendable=batch.stream().filter(e -> telegram.configured() && eligible(current,e)).toList();
-        batch.stream().filter(e -> !sendable.contains(e)).forEach(e -> status(e,"SKIPPED",null,0));
+    private void send(List<NotificationEvents.Entry> batch, boolean digest) {
+        // Serialize the dispatch decision with preference updates. The network request is bounded by its timeout.
+        var current = settings.lockForDelivery().data();
+        var sendable = new ArrayList<NotificationEvents.Entry>();
+        Instant now = clock.instant();
+        for (var entry : batch) {
+            if (!stillClaimed(entry)) continue;
+            if (!eligible(current, entry)) {
+                status(entry, "SKIPPED", null, 0);
+                continue;
+            }
+            Instant due = dueAt(entry.createdAt(), now, current);
+            if (!telegram.configured() || due.isAfter(now) || digest != (current.mode() == NotificationSettings.Mode.DIGEST)) {
+                release(entry, due);
+                continue;
+            }
+            // A schedule change can move claimed entries into different digest windows.
+            if (digest && !sendable.isEmpty()
+                && !digestWindow(entry.createdAt(), current).equals(digestWindow(sendable.getFirst().createdAt(), current))) {
+                release(entry, due);
+                continue;
+            }
+            sendable.add(entry);
+        }
         if (sendable.isEmpty()) return;
-        String message=String.join("\n\n",sendable.stream().map(NotificationDelivery::message).toList());
-        if (digest) message="Resumo do EiFreela\n\n"+message;
+        String message = String.join("\n\n", sendable.stream().map(NotificationDelivery::message).toList());
+        if (digest) message = DIGEST_HEADER + message;
         TelegramTransport.Outcome outcome;
-        try { outcome=telegram.send(telegram.chat(),message); }
-        catch (RuntimeException ex) { outcome=TelegramTransport.Outcome.UNCERTAIN; }
+        try { outcome = telegram.send(telegram.chat(), message); }
+        catch (RuntimeException ex) { outcome = TelegramTransport.Outcome.UNCERTAIN; }
         for (var entry : sendable) {
             switch (outcome) {
-                case SENT -> status(entry,"SENT",null,0);
-                case RETRY -> status(entry,entry.attempts()<2 ? "RETRY" : "FAILED","telegram_rejected",60*(entry.attempts()+1));
-                case FAILED -> status(entry,"FAILED","telegram_rejected",0);
-                case UNAUTHORIZED -> status(entry,"FAILED","telegram_unauthorized",0);
-                case UNCERTAIN -> status(entry,"UNCERTAIN","delivery_uncertain",0);
+                case SENT -> status(entry, "SENT", null, 0);
+                case RETRY -> status(entry, entry.attempts()<2 ? "RETRY" : "FAILED", "telegram_rejected", 60*(entry.attempts()+1));
+                case FAILED -> status(entry, "FAILED", "telegram_rejected", 0);
+                case UNAUTHORIZED -> status(entry, "FAILED", "telegram_unauthorized", 0);
+                case UNCERTAIN -> status(entry, "UNCERTAIN", "delivery_uncertain", 0);
             }
         }
     }
+
+    private boolean stillClaimed(NotificationEvents.Entry entry) {
+        return !jdbc.query("""
+            select id from commercial_notifications where id=? and telegram_state='CLAIMED'
+            and attempts=? and lease_until>clock_timestamp() for update
+            """, (rs, row) -> rs.getObject(1), entry.id(), entry.attempts() + 1).isEmpty();
+    }
+
+    private void release(NotificationEvents.Entry entry, Instant due) {
+        jdbc.update("""
+            update commercial_notifications set telegram_state=?,attempts=attempts-1,lease_until=null,next_attempt=?
+            where id=? and telegram_state='CLAIMED' and attempts=?
+            """, entry.telegramState(), CommercialData.time(due), entry.id(), entry.attempts() + 1);
+    }
+
+    private record Batch(boolean digest, List<NotificationEvents.Entry> entries) {}
 
     private void status(NotificationEvents.Entry entry,String state,String code,int delay) {
         jdbc.update("""

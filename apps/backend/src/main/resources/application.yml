@@ -12,7 +12,10 @@ spring:
       ddl-auto: validate
     properties:
       hibernate.jdbc.time_zone: UTC
-  jackson:
+  http:
+    converters:
+      preferred-json-mapper: jackson2
+  jackson2:
     deserialization:
       fail-on-unknown-properties: true
       fail-on-trailing-tokens: true

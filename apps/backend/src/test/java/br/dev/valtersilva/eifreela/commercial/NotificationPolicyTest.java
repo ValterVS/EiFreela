@@ -22,6 +22,15 @@ class NotificationPolicyTest {
     }
 
     @Test
+    void keepsUsableOriginalLinksAndOmitsLocalOrCredentialBearingLinks() {
+        assertThat(NotificationEvents.shareableLink("https://example.invalid/project?id=12&utm_source=mail"))
+            .isEqualTo("https://example.invalid/project?id=12");
+        assertThat(NotificationEvents.shareableLink("http://localhost.:3000/project")).isNull();
+        assertThat(NotificationEvents.shareableLink("https://example.invalid/project?%73ession_key=synthetic")).isNull();
+        assertThat(NotificationEvents.shareableLink("https://example.invalid/#/project?access_token=synthetic")).isNull();
+    }
+
+    @Test
     void transportRejectsUnapprovedChatBeforeAnyRequest() {
         var config=new MockEnvironment().withProperty("EIFREELA_TELEGRAM_ENABLED","true")
             .withProperty("TELEGRAM_BOT_TOKEN","12345:synthetic_not_a_secret").withProperty("TELEGRAM_CHAT_ID","4000");

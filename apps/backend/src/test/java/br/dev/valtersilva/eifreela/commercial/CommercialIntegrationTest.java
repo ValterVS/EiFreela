@@ -14,7 +14,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -25,13 +25,13 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(CommercialIntegrationTest.Provider.class)
 class CommercialIntegrationTest {
-    private static final PostgreSQLContainer<?> DB=new PostgreSQLContainer<>("postgres:17-bookworm");
+    private static final PostgreSQLContainer DB=new PostgreSQLContainer("postgres:17-bookworm");
     private static final String API="/api/v1/commercial";
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
@@ -50,6 +50,8 @@ class CommercialIntegrationTest {
     @Autowired NotificationDelivery delivery;
     @Autowired Applications applications;
     @Autowired FakeTelegram telegram;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
+    @Autowired NotificationSettings notificationSettings;
 
     @BeforeEach
     void reset() {
@@ -148,6 +150,76 @@ class CommercialIntegrationTest {
         assertThat(telegram.calls).isOne();
         assertThat(jdbc.queryForObject("select telegram_state from commercial_notifications where fingerprint='not-eligible'",String.class)).isEqualTo("SKIPPED");
         assertThat(jdbc.queryForObject("select telegram_state from commercial_notifications where fingerprint='manual-review'",String.class)).isEqualTo("UNCERTAIN");
+    }
+
+    @Test
+    void retainsPendingEventsUntilTransportRecoversAndCancelsOnRevocation() throws Exception {
+        UUID id = UUID.fromString(create("transport-recovery","Transporte sintético","Java"));
+        jdbc.update("update commercial_settings set data=jsonb_set(data,'{telegram}','true')");
+        events.add("recoverable",NotificationEvents.Kind.REVIEW,id,null,null,null);
+
+        delivery.run();
+        assertThat(telegram.calls).isZero();
+        assertThat(jdbc.queryForObject("select telegram_state from commercial_notifications",String.class)).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("select attempts from commercial_notifications",Integer.class)).isZero();
+
+        telegram.enabled = true;
+        delivery.run();
+        assertThat(telegram.calls).isOne();
+        assertThat(jdbc.queryForObject("select telegram_state from commercial_notifications",String.class)).isEqualTo("SENT");
+
+        events.add("revoked",NotificationEvents.Kind.REVIEW,id,null,null,null);
+        var settings = body(mvc.perform(get(API+"/settings"))).path("preferences");
+        var data = (com.fasterxml.jackson.databind.node.ObjectNode) settings.path("data");
+        data.put("telegram", false);
+        mvc.perform(put(API+"/settings").contentType("application/json").content(json.writeValueAsBytes(settings)))
+            .andExpect(status().isOk());
+        delivery.run();
+        assertThat(telegram.calls).isOne();
+        assertThat(jdbc.queryForObject("select telegram_state from commercial_notifications where fingerprint='revoked'",String.class))
+            .isEqualTo("SKIPPED");
+    }
+
+    @Test
+    void quietWindowIsRecheckedAfterClaimWithoutSpendingAnAttempt() throws Exception {
+        UUID id = UUID.fromString(create("quiet-recheck","Horário sintético","Java"));
+        jdbc.update("""
+            update commercial_settings set data=data||'{"telegram":true,"quietStart":"22:00","quietEnd":"08:00"}'::jsonb
+            """);
+        telegram.enabled = true;
+        events.add("quiet-recheck",NotificationEvents.Kind.REVIEW,id,null,null,null);
+        jdbc.update("update commercial_notifications set created_at='2025-06-02 00:30:00+00'");
+        var clock = new java.time.Clock() {
+            private int reads;
+            public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            public Instant instant() {
+                return Instant.parse(reads++ == 0 ? "2025-06-02T00:59:59Z" : "2025-06-02T01:00:00Z");
+            }
+        };
+        var worker = new NotificationDelivery(jdbc,transactions,events,notificationSettings,telegram,clock);
+        worker.run();
+        assertThat(telegram.calls).isZero();
+        assertThat(jdbc.queryForObject("select telegram_state from commercial_notifications",String.class)).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("select attempts from commercial_notifications",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select next_attempt from commercial_notifications",java.sql.Timestamp.class).toInstant())
+            .isEqualTo(Instant.parse("2025-06-02T11:00:00Z"));
+    }
+
+    @Test
+    void dailyDigestGroupsMoreThanFiveShortEventsWithinTheTransportLimit() throws Exception {
+        UUID id = UUID.fromString(create("digest","Resumo sintético","Java"));
+        jdbc.update("""
+            update commercial_settings set data=data||'{"telegram":true,"mode":"DIGEST","digestTime":"00:00"}'::jsonb
+            """);
+        telegram.enabled = true;
+        for (int i=0; i<7; i++) events.add("digest-"+i,NotificationEvents.Kind.REVIEW,id,null,null,null);
+        jdbc.update("update commercial_notifications set created_at='2025-06-02 12:00:00+00'");
+        delivery.run();
+        assertThat(telegram.calls).isOne();
+        assertThat(telegram.text).startsWith("Resumo do EiFreela").hasSizeLessThanOrEqualTo(4096);
+        assertThat(jdbc.queryForObject("select count(*) from commercial_notifications where telegram_state='SENT'",Integer.class))
+            .isEqualTo(7);
     }
 
     @Test
