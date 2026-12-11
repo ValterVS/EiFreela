@@ -69,3 +69,27 @@ Crie um rascunho pela oportunidade e revise-o em **Propostas**. A edição cria 
 Envie somente conteúdo cujo tratamento por terceiros esteja autorizado. Revise o trecho para remover nomes e identificadores pessoais. O servidor remove padrões de contato e credenciais detectáveis. Exemplos só entram no contexto após autorização e seleção por idioma e relevância. A API recebe `store: false`. Consulte a política de retenção aplicável à sua conta. As operações locais guardam associações, uso e respostas estruturadas validadas. A chave fica exclusivamente no backend.
 
 [Responses API](https://platform.openai.com/docs/api-reference/responses/create) · [Structured Outputs](https://platform.openai.com/docs/guides/structured-outputs)
+
+## Operações comerciais
+
+- **Candidaturas** acompanha uma oportunidade no Kanban ou na tabela. Abra o registro para alterar estado, anotar valores oferecidos, negociados e contratados, vincular uma versão, definir próximo passo e agendar lembretes. **Proposta enviada** exige confirmação de envio manual na plataforma.
+- **Inteligência comercial** filtra por período e fonte. As taxas dividem respostas e contratações pelos envios registrados. O recorte usa a primeira observação, no fuso configurado. As conversões consideram eventos registrados até o fim do período. Valores contratados e ticket médio são separados por moeda. O painel usa a compatibilidade atual para contar oportunidades compatíveis.
+- **Mercado e portfólio** usa até os 5.000 anúncios deduplicados mais recentes do recorte, sem contar snapshots como anúncios. Exibe faixas por moeda, ausência de dados, tecnologias, categorias e referências aos anúncios que sustentam as sugestões. Exibe evolução mensal com pelo menos 10 registros e dois meses observados. Uma sugestão de cobertura descreve requisitos da amostra, sujeita a confirmação do nível.
+
+### Notificações e fila
+
+Cada snapshot novo entra na fila local. A fila avalia compatibilidade e direciona casos que precisam de revisão para **Notificações → Processamento**. Abra a oportunidade para revisar os dados e autorizar a extração ou o rascunho conforme as regras da Etapa 03. As autorizações são vinculadas ao trecho de cada anúncio. As configurações de notificação aplicam filtros por fonte e categoria, com limites de nota, cobertura dos fatores e requisitos conhecidos para alertas de relevância.
+
+Para usar Telegram, abra o chat privado com seu bot e obtenha o ID numérico do chat pelo fluxo oficial. Configure `EIFREELA_TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no backend, reinicie o Compose e autorize o canal em **Configurações → Notificações e Telegram**. O padrão é entrega imediata, fuso `America/Sao_Paulo` e silêncio das 22h às 8h. A opção de resumo diário agrupa os alertas no horário escolhido. Para encaminhar o resumo de uma proposta aprovada, habilite resumos e autorize cada texto revisado no editor. O bot opera somente em saída e envia links originais validados quando disponíveis. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
+
+A entrega registra estado e tentativas. Rejeições explícitas recuperáveis podem ser tentadas até três vezes. Resultados incertos ficam no histórico para evitar duplicação. As notificações internas funcionam com o canal desligado. O Compose continua acessível apenas localmente.
+
+### Diagnóstico das fontes
+
+No Windows, execute na raiz do repositório:
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\check-sources.ps1 -OutputPath .\source-diagnostics.json
+```
+
+No Linux com PowerShell 7, use `pwsh -NoProfile -File ./scripts/check-sources.ps1 -OutputPath ./source-diagnostics.json`. O script registra uma consulta HEAD por destino de documentação ou `robots.txt`, sem redirecionamentos, autenticação ou acesso a anúncios. `DNS` e `PROXY_DNS` indicam onde a resolução falhou. `PROXY_REJECTED` registra a resposta do túnel CONNECT. `CONNECTIVITY`, `TIMEOUT` e as categorias TLS ajudam a localizar falhas de rede. `HTTP` registra uma resposta do destino, incluindo 3xx ou 405. Examine manualmente a documentação oficial para confirmar API, feeds, regras e licença. [Estado das fontes](docs/source-feasibility.md)
