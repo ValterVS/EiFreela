@@ -21,7 +21,7 @@ export default function Home() {
   return <div className="stack">
     <header className="heading">
       <div><h1>Visão geral</h1><p role="status">{health === null ? "Verificando conexão…" : health.value?.status === "UP" ? "Backend disponível" : "Backend indisponível"}</p></div>
-      <Link href="/opportunities/import" className="btn primary">Importar oportunidade</Link>
+      <div className="row"><Link href="/commercial" className="btn">Indicadores comerciais</Link><Link href="/opportunities/import" className="btn primary">Importar oportunidade</Link></div>
     </header>
     {overview?.error ? <div className="panel compact">
       <p className="error" role="alert">{overview.error}</p>

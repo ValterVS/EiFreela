@@ -15,7 +15,7 @@ export default function Settings() {
   return <div className="stack">
     <header className="heading"><div><h1>Configurações</h1><p>Fontes de oportunidades e permissões de coleta.</p></div></header>
     <section className="compact">
-      <div className="heading"><h2>Fontes cadastradas</h2><Link className="btn" href="/settings/intelligence">IA e estilo comercial</Link></div>
+      <div className="heading"><h2>Fontes cadastradas</h2><div className="row"><Link className="btn" href="/settings/intelligence">IA e estilo comercial</Link><Link className="btn" href="/settings/notifications">Notificações e Telegram</Link></div></div>
       {sources?.error ? <p className="error" role="alert">{sources.error}</p> : !sources?.value ? <p role="status">Carregando fontes…</p> :
         <div className="table-wrap"><table className="responsive-table">
           <thead><tr><th>Fonte</th><th>Método disponível</th><th>Autorização</th><th>Limitações</th></tr></thead>

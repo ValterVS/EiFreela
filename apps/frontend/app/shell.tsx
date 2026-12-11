@@ -9,6 +9,9 @@ const links = [
   ["/opportunities", "Oportunidades"],
   ["/profile", "Perfil profissional"],
   ["/proposals", "Propostas"],
+  ["/applications", "Candidaturas"],
+  ["/commercial", "Inteligência comercial"],
+  ["/notifications", "Notificações"],
   ["/settings", "Configurações"],
 ];
 
