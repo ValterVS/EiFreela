@@ -15,13 +15,16 @@ class IntelligenceController {
     private final Analyses analyses;
     private final Proposals proposals;
     private final ProposalExamples examples;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
-    IntelligenceController(IntelligenceSettings settings, AiOperations ai, Analyses analyses, Proposals proposals, ProposalExamples examples) {
+    IntelligenceController(IntelligenceSettings settings, AiOperations ai, Analyses analyses, Proposals proposals, ProposalExamples examples,
+                           org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.settings = settings;
         this.ai = ai;
         this.analyses = analyses;
         this.proposals = proposals;
         this.examples = examples;
+        this.jdbc = jdbc;
     }
 
     @GetMapping("/intelligence/settings")
@@ -42,6 +45,11 @@ class IntelligenceController {
     @PostMapping(value = "/opportunities/{id}/analysis", consumes = MediaType.APPLICATION_JSON_VALUE)
     AnalysisResponse run(@PathVariable UUID id, @Valid @RequestBody Analyses.Run request) {
         var analysis = analyses.run(id, request);
+        if (request.useAi()) jdbc.update("""
+            update commercial_processing set state='PENDING',lease_until=null,error_code=null,
+                available_at=clock_timestamp()
+            where opportunity_id=? and snapshot_id=? and state<>'SUPERSEDED'
+            """, id, analysis.snapshotId());
         return new AnalysisResponse(analysis, proposals.auto(id, request, analysis));
     }
 

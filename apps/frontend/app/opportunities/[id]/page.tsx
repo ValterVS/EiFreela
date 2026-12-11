@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { api, message, type Opportunity, type Page, type Snapshot, type Source } from "../../api";
+import { TrackOpportunity } from "../../applications/use-opportunity-application";
 import { AnalysisPanel } from "../analysis-panel";
 import { ImportForm } from "../../import-form";
 import { budget, date, safeLink, statusLabels } from "../../presentation";
@@ -67,6 +68,7 @@ export default function OpportunityDetail() {
         </dl>
         {safeLink(item.originalUrl) && <div><a className="link" href={safeLink(item.originalUrl)!} target="_blank" rel="noopener noreferrer">Abrir anúncio original</a></div>}
       </section>}
+      <TrackOpportunity id={item.id} />
       <AnalysisPanel item={item} revision={revision} />
       <section className="panel compact">
         <h2>Histórico de alterações</h2>

@@ -110,7 +110,8 @@ export function AnalysisPanel({ item, revision }: { item: Opportunity; revision:
     {latest && output && matching && commercial && <>
       <div className="analysis-metrics">
         <span>Compatibilidade <strong>{matching.score === null ? "Não avaliada" : `${matching.score}/100`}</strong></span>
-        <span>Cobertura <strong>{matching.coverage}%</strong></span>
+        <span>Cobertura dos fatores <strong>{matching.coverage}%</strong></span>
+        <span>Requisitos conhecidos <strong>{matching.requirementKnowledge == null ? "Não avaliados" : `${matching.requirementKnowledge}%`}</strong></span>
         <span>Concorrência observada <strong>{output.competition ?? "Desconhecida"}</strong></span>
       </div>
       {matching.blockers.length > 0 && <div className="compact"><h3>Impedimentos</h3>
@@ -120,7 +121,7 @@ export function AnalysisPanel({ item, revision }: { item: Opportunity; revision:
       <details><summary>Como a pontuação foi calculada</summary><small>{latest.algorithm} · cobertura dos fatores avaliados</small>
         <ul className="plain-list">{matching.factors.map(factor => <li key={factor.key}>
           <strong>{weightLabels[factor.key]} · {factor.weight}% · {factor.known ? factor.score : "Desconhecido"}</strong>
-          <p>{factor.reason}</p>{factor.evidence.length > 0 && <small>{factor.evidence.join(" · ")}</small>}
+          <p>{factor.reason}</p>{factor.totalItems != null && factor.totalItems > 0 && <small>{factor.knownItems} de {factor.totalItems} itens verificáveis</small>}{factor.evidence.length > 0 && <small>{factor.evidence.join(" · ")}</small>}
         </li>)}</ul>
       </details>
       <div className="grid-two">

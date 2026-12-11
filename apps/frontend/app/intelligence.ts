@@ -40,8 +40,8 @@ export type Workspace = {
     output: {
       extraction: { items: Extraction[] };
       matching: { score: number | null; coverage: number; blockers: string[]; pending: string[]; technologies: string[];
-        gaps: string[]; related: { id: string; name: string; implemented: string }[];
-        factors: { key: Weight; weight: number; score: number | null; known: boolean; reason: string; evidence: string[] }[] };
+        gaps: string[]; requirementKnowledge?: number | null; related: { id: string; name: string; implemented: string }[];
+        factors: { key: Weight; weight: number; score: number | null; known: boolean; reason: string; evidence: string[]; knownItems?: number | null; totalItems?: number | null }[] };
       hourlyRate: number | null; weeklyHours: number | null; announcedMin: number | null; announcedMax: number | null;
       announcedCurrency: string | null; competition: number | null;
     };

@@ -124,6 +124,7 @@ class Proposals {
             || "CLOSED".equals(Analyses.text(context.data(), "status")) || !ai.available("PROPOSAL")) return new GenerateResult(null, null);
         var matching = latest.output().matching();
         if (matching.score() == null || matching.score() < data.minScore() || matching.coverage() < data.minCoverage()
+            || matching.requirementKnowledge() == null || matching.requirementKnowledge() < data.minCoverage()
             || !matching.blockers().isEmpty() || !matching.pending().isEmpty() || latest.output().extraction().items().stream()
                 .noneMatch(item -> item.category() == Extraction.Category.OBJECTIVE && item.classification() == Extraction.Label.FACT)) {
             return new GenerateResult(null, null);
@@ -253,13 +254,15 @@ class Proposals {
         if (!Extraction.safeText(greeting)) {
             throw problem(HttpStatus.BAD_REQUEST, "invalid_greeting", "Use uma saudação sem links, contatos ou credenciais.");
         }
-        String subject = topics.get(outline.focus());
+        String subject = phrase(topics.get(outline.focus()), en);
         var lines = new ArrayList<String>();
         lines.add(greeting);
-        lines.add((en ? (outline.voice() == Voice.DIRECT ? "I can help with " : "I'd be happy to help with ")
-            : (outline.voice() == Voice.DIRECT ? "Posso ajudar com " : "Posso trabalhar com você em ")) + "“" + subject + "”.");
+        lines.add((en ? (outline.voice() == Voice.DIRECT ? "I can help with " : "I'd be happy to work on ")
+            : (outline.voice() == Voice.DIRECT ? "Posso ajudar com " : "Posso trabalhar com você em ")) + subject + ".");
         var steps = outline.steps().stream().limit(style.length() == IntelligenceSettings.Length.SHORT ? 2 : 3)
-            .map(step -> verb(step.action(), en) + " “" + topics.get(step.topic()) + "”").distinct().toList();
+            .map(step -> verb(step.action(), en) + " " + (step.topic().equals(outline.focus())
+                ? (en ? "this part of the project" : "essa parte do projeto") : phrase(topics.get(step.topic()), en)))
+            .distinct().toList();
         lines.add((en ? "My suggested approach is to " : "Minha sugestão é ") + String.join(en ? " and " : " e ", steps) + ".");
         if (outline.reference() != null) {
             var project = related.get(outline.reference());
@@ -279,6 +282,15 @@ class Proposals {
             }
         }
         return new Content(text, style.language(), value, days);
+    }
+
+    private static String phrase(String value, boolean en) {
+        String result = value.strip().replaceFirst("(?iu)^(?:objetivo|obrigatório|requisito|descrição|entregável|scope)\\s*:\\s*", "")
+            .replaceFirst("(?iu)^(?:implementar|desenvolver|criar|integrar|revisar|implement|build|create|integrate|review)\\s+", "")
+            .replaceFirst("[.!?]+$", "").strip();
+        if (result.equalsIgnoreCase("integração")) return en ? "the integration" : "a integração";
+        if (result.equalsIgnoreCase("integration")) return en ? "the integration" : "a integração";
+        return result.isBlank() ? value.strip() : result;
     }
 
     private static String verb(Action action, boolean en) {

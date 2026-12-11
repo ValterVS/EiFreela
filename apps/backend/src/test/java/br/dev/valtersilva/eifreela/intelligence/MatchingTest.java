@@ -44,6 +44,18 @@ class MatchingTest {
     }
 
     @Test
+    void distinguishesFactorCoverageFromPartialRequirementsAndRecognizesSpecificTechnologies() {
+        var profile=json.tree("{\"skills\":[{\"name\":\"Java\",\"level\":\"ADVANCED\"}]}");
+        var result=Matching.evaluate("Obrigatório: Java avançado; n8n; Supabase",null,profile,List.of(),weights,Extraction.local());
+        assertThat(result.coverage()).isEqualTo(55);
+        assertThat(result.requirementKnowledge()).isEqualTo(33);
+        assertThat(result.pending()).containsExactly("n8n","Supabase");
+        assertThat(TechnologyCatalog.observed("make it work; rag doll; cloud API")).isEmpty();
+        assertThat(TechnologyCatalog.observed("n8n, Make.com, RAG e WhatsApp Cloud API com OpenAI API"))
+            .contains("n8n","Make","RAG","WhatsApp Cloud API","OpenAI API").doesNotContain("WhatsApp Business Platform");
+    }
+
+    @Test
     void comparesVerbatimEvidenceAndRedactsSensitiveLinesBeforeTransmission() {
         String text = Extraction.authorizedExcerpt("Objetivo API Java\nContato a@exemplo.invalid\nSenha: não transmitir",
             "Objetivo API Java\nContato a@exemplo.invalid\nSenha: não transmitir");

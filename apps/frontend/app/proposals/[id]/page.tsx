@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { TelegramSummary } from "../telegram-summary";
 import { AiReview, type AiReviewInput } from "../../ai-review";
 import { api, message, type Opportunity } from "../../api";
 import { money, states, type Language, type Proposal, type ProposalContent, type ProposalVersion, type Workspace } from "../../intelligence";
@@ -97,6 +98,7 @@ function Editor({ proposal, onUpdated }: { proposal: Proposal; onUpdated: (messa
         {!archived && <button className="btn danger" disabled={working || dirty} onClick={() => change("ARCHIVE")}>Arquivar</button>}
         {proposal.status === "APPROVED" && <button className="btn" disabled={working} onClick={() => example(proposal.current)}>Salvar como exemplo</button>}
       </div>
+      <TelegramSummary proposal={proposal} />
       {dirty && <small>Salve as alterações antes de aprovar ou arquivar.</small>}
       {proposal.status === "APPROVED" && <small>Aprovação interna para revisão e cópia manual.</small>}
       {!archived && analysis?.value?.proposalsAvailable && <details open={regenerateOpen} onToggle={event => setRegenerateOpen(event.currentTarget.open)}>

@@ -24,11 +24,14 @@ class Analyses {
     private final JdbcTemplate jdbc;
     private final IntelligenceSettings json;
     private final AiOperations ai;
+    private final org.springframework.transaction.support.TransactionTemplate tx;
 
-    Analyses(JdbcTemplate jdbc, IntelligenceSettings json, AiOperations ai) {
+    Analyses(JdbcTemplate jdbc, IntelligenceSettings json, AiOperations ai,
+             org.springframework.transaction.support.TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.json = json;
         this.ai = ai;
+        this.tx = tx;
     }
 
     Context context(UUID id) {
@@ -75,7 +78,9 @@ class Analyses {
             latest == null ? null : commercial(latest.output(), latest.adjustment()), ai.available("EXTRACTION"), ai.available("PROPOSAL"));
     }
 
-    Workspace run(UUID id, Run request) {
+    Workspace run(UUID id, Run request) { return run(id,request,false); }
+
+    Workspace run(UUID id, Run request, boolean scheduled) {
         Context context = context(id);
         if (request.snapshotId() != null && !request.snapshotId().equals(context.snapshotId())) throw stale();
         Extraction.Result extraction = Extraction.local();
@@ -93,21 +98,30 @@ class Analyses {
             extraction = Extraction.validate(completed.document(), excerpt, json);
             mode = "AI";
         }
-        if (!context.identity().equals(context(id).identity())) throw stale();
         var matching = Matching.evaluate(context.original(), text(context.data(), "category"), context.profile(),
             context.projects(), context.settings().weights(), extraction);
         var output = new Output(extraction, matching, Matching.money(context.profile().path("hourlyRate")),
             Matching.money(context.profile().path("minimumBudget")), integer(context.profile(), "weeklyHours"),
             Matching.money(context.data().path("budgetMin")), Matching.money(context.data().path("budgetMax")),
             text(context.data(), "currency"), integer(context.data(), "proposalCount"));
-        jdbc.update("""
+        String cacheKey = fingerprint;
+        String analysisMode = mode;
+        return tx.execute(transaction -> {
+            jdbc.query("select id from opportunities where id=? for update", rs -> null, id);
+            if (!context.identity().equals(context(id).identity())) throw stale();
+            if (scheduled) {
+                Workspace latest = view(id);
+                if (latest.latest() != null && !latest.latest().stale()) return latest;
+            }
+            jdbc.update("""
             insert into intelligence_analyses (id, opportunity_id, snapshot_id, profile_revision, portfolio_revision,
                 criteria_revision, fingerprint, mode, algorithm, score, coverage, result)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
             on conflict (fingerprint) do update set selected_at = clock_timestamp()
             """, UUID.randomUUID(), id, context.snapshotId(), context.profileRevision(), context.portfolioRevision(),
-            context.criteriaRevision(), fingerprint, mode, Matching.VERSION, matching.score(), matching.coverage(), json.write(output));
-        return view(id);
+            context.criteriaRevision(), cacheKey, analysisMode, Matching.VERSION, matching.score(), matching.coverage(), json.write(output));
+            return view(id);
+        });
     }
 
     Workspace adjust(UUID id, UUID analysis, Adjustment input) {

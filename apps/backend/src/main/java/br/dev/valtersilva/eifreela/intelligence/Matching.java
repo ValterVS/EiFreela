@@ -3,30 +3,18 @@ package br.dev.valtersilva.eifreela.intelligence;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 final class Matching {
-    static final String VERSION = "matching-v1";
-    private static final List<String> TECHNOLOGIES = List.of("Java", "Spring Boot", "Python", "JavaScript", "TypeScript",
-        "React", "React Native", "Next.js", "PostgreSQL", "Docker", "Git", "GitHub", "API REST", "Shopify",
-        "AutoDS", "Node.js", "Angular", "Vue", "PHP", "WordPress", "AWS", "MySQL", "Kotlin", "Flutter", "C#", ".NET");
-    private static final Map<String, String> ALIASES = Map.ofEntries(
-        Map.entry("postgres", "postgresql"), Map.entry("nextjs", "next.js"), Map.entry("next js", "next.js"),
-        Map.entry("nodejs", "node.js"), Map.entry("node js", "node.js"), Map.entry("js", "javascript"),
-        Map.entry("ts", "typescript"), Map.entry("apis rest", "api rest"), Map.entry("rest api", "api rest"),
-        Map.entry("reactjs", "react"), Map.entry("react.js", "react"), Map.entry("springboot", "spring boot")
-    );
-    private static final Pattern REQUIRED = Pattern.compile("(?im)^\\s*(?:requisito(?:s)? obrigat[oó]rio(?:s)?|obrigat[oó]rio(?:s)?|mandatory|required)\\s*:\\s*([^\\r\\n]+)");
+    static final String VERSION = "matching-v2";
     private static final Pattern PERIOD = Pattern.compile("(?i)(\\d{1,3})\\s*(?:h|horas?)\\s*(?:/|por\\s+)(?:semana|week)\\b");
     private static final Pattern SKILL_LEVEL = Pattern.compile("(?i)\\b(estudando|b[aá]sico|intermedi[aá]rio|avan[cç]ado|especialista|beginner|intermediate|advanced|expert)\\b");
     private static final Map<String, Integer> LEVELS = Map.of("LEARNING", 1, "BASIC", 2, "INTERMEDIATE", 3, "ADVANCED", 4, "EXPERT", 5);
@@ -43,23 +31,16 @@ final class Matching {
                 skills.put(key(name), new Skill(name, LEVELS.get(row.path("level").asText()), row.path("level").asText()));
             }
         }
-        var dictionary = new LinkedHashSet<>(TECHNOLOGIES);
-        skills.values().forEach(skill -> dictionary.add(skill.name()));
-        var tech = new LinkedHashMap<String, String>();
-        for (String candidate : dictionary) {
-            if (mentions(text, candidate)) tech.putIfAbsent(key(candidate), candidate);
-        }
-        var requirements = new LinkedHashSet<String>();
-        var localRequired = REQUIRED.matcher(text);
-        while (localRequired.find()) requirements.addAll(List.of(localRequired.group(1).split("\\s*[;,]\\s*")));
+        var tech = TechnologyCatalog.identified(text, skills.values().stream().map(Skill::name).toList());
+        var requirements = new LinkedHashSet<>(TechnologyCatalog.requirements(text));
         for (Extraction.Item item : extraction.items()) {
             if (item.classification() != Extraction.Label.FACT) continue;
             if (item.category() == Extraction.Category.TECHNOLOGY) tech.putIfAbsent(key(item.text()), item.text());
             if (item.category() == Extraction.Category.MANDATORY) {
                 // Data returned by the model cannot create a blocker unless the original wording also imposes it.
                 String evidence = item.evidence();
-                if (evidence != null && REQUIRED.matcher(evidence).find()) {
-                    var labeled = REQUIRED.matcher(evidence);
+                if (evidence != null && TechnologyCatalog.REQUIRED.matcher(evidence).find()) {
+                    var labeled = TechnologyCatalog.REQUIRED.matcher(evidence);
                     if (labeled.find()) requirements.addAll(List.of(labeled.group(1).split("\\s*[;,]\\s*")));
                 } else {
                     requirements.add("Verificar: " + item.text());
@@ -147,29 +128,32 @@ final class Matching {
 
         Integer capacity = weekly == null || requiredHours == null ? null : Math.min(100, weekly * 100 / requiredHours);
         List<Factor> factors = List.of(
-            new Factor("technology", weights.technology(), averageLevels(levels), "Níveis declarados nas tecnologias identificadas.", technologyEvidence),
-            new Factor("mandatory", weights.mandatory(), mean(ratings), "Verificação de requisitos explícitos com dados do perfil.", resolved),
+            new Factor("technology", weights.technology(), averageLevels(levels), "Níveis declarados nas tecnologias identificadas.", technologyEvidence, levels.size(), tech.size()),
+            new Factor("mandatory", weights.mandatory(), mean(ratings), "Verificação de requisitos explícitos com dados do perfil.", resolved, ratings.size(), ratings.size() + pending.size()),
             new Factor("portfolio", weights.portfolio(), tech.isEmpty() || verified.isEmpty() ? null : matchedProjects.size() * 100 / tech.size(),
-                "Tecnologias cobertas por projetos com implementação e evidência registradas.", related.stream().map(Project::name).toList()),
+                "Tecnologias cobertas por projetos com implementação e evidência registradas.", related.stream().map(Project::name).toList(), null, null),
             new Factor("complexity", weights.complexity(), complexityScore, "Níveis do perfil comparados à complexidade estimada.",
-                complexityScore == null ? List.of() : List.of(estimate.complexity().name())),
+                complexityScore == null ? List.of() : List.of(estimate.complexity().name()), null, null),
             new Factor("availability", weights.availability(), capacity, "Carga semanal explícita comparada à disponibilidade do perfil.",
-                capacity == null ? List.of() : List.of(requiredHours + " h/semana solicitadas, " + weekly + " h/semana disponíveis.")),
-            new Factor("preferences", weights.preferences(), mean(preferences), "Tecnologias e categorias comparadas às preferências.", preferenceEvidence)
+                capacity == null ? List.of() : List.of(requiredHours + " h/semana solicitadas, " + weekly + " h/semana disponíveis."), null, null),
+            new Factor("preferences", weights.preferences(), mean(preferences), "Tecnologias e categorias comparadas às preferências.", preferenceEvidence, null, null)
         );
         int coverage = factors.stream().filter(Factor::known).mapToInt(Factor::weight).sum();
         int contribution = factors.stream().filter(Factor::known).mapToInt(factor -> factor.weight() * factor.score()).sum();
         return new Result(coverage == 0 ? null : (contribution + coverage / 2) / coverage, coverage, factors, blockers, pending,
-            List.copyOf(tech.values()), gaps, related);
+            List.copyOf(tech.values()), gaps, related,
+            tech.size() + ratings.size() + pending.size() == 0 ? null
+                : (levels.size() + ratings.size()) * 100 / (tech.size() + ratings.size() + pending.size()));
     }
 
     private static boolean technicalRequirement(String requirement, String technology) {
         String canonical = key(technology);
-        var names = new ArrayList<String>();
-        names.add(canonical);
-        ALIASES.forEach((alias, full) -> { if (full.equals(canonical)) names.add(alias); });
-        String matchedNames = String.join("|", names.stream().map(Pattern::quote).toList());
-        String remainder = clean(requirement).replaceFirst("(?<![\\p{L}\\p{N}_])(?:" + matchedNames + ")(?![\\p{L}\\p{N}_])", "");
+        String remainder = canonical.equals("rag") || canonical.equals("make")
+            ? TechnologyCatalog.clean(requirement).replaceFirst("(?i)^" + Pattern.quote(canonical) + "(?=\\s|$)", "")
+            : TechnologyCatalog.clean(requirement);
+        if (remainder.equals(TechnologyCatalog.clean(requirement))) {
+            remainder = TechnologyCatalog.pattern(canonical).matcher(remainder).replaceFirst("");
+        }
         return remainder.matches("[\\s()\\-:]*((nivel|level)\\s*)?(estudando|basico|intermediario|avancado|especialista|beginner|intermediate|advanced|expert)?[\\s().\\-]*");
     }
 
@@ -210,27 +194,8 @@ final class Matching {
         return values.isEmpty() ? null : (values.stream().mapToInt(Integer::intValue).sum() + values.size() / 2) / values.size();
     }
 
-    static boolean mentions(String text, String name) {
-        if (text == null || name == null || name.isBlank()) return false;
-        String canonical = key(name);
-        String normalized = clean(text);
-        var variants = new ArrayList<String>();
-        variants.add(canonical);
-        ALIASES.forEach((alias, full) -> { if (full.equals(canonical)) variants.add(alias); });
-        String alternatives = String.join("|", variants.stream().map(Pattern::quote).toList());
-        String compound = canonical.equals("react") ? "(?!\\s+native)" : "";
-        return Pattern.compile("(?<![\\p{L}\\p{N}_])(?:" + alternatives + ")" + compound + "(?![\\p{L}\\p{N}_])")
-            .matcher(normalized).find();
-    }
-
-    static String key(String text) {
-        String plain = clean(text).strip().replaceAll("\\s+", " ");
-        return ALIASES.getOrDefault(plain, plain);
-    }
-
-    private static String clean(String text) {
-        return Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-    }
+    static boolean mentions(String text, String name) { return TechnologyCatalog.mentions(text, name); }
+    static String key(String text) { return TechnologyCatalog.key(text); }
 
     static List<String> strings(JsonNode array) {
         var result = new ArrayList<String>();
@@ -254,9 +219,9 @@ final class Matching {
         }
     }
     record Skill(String name, Integer level, String code) {}
-    record Factor(String key, int weight, Integer score, String reason, List<String> evidence) {
+    record Factor(String key, int weight, Integer score, String reason, List<String> evidence, Integer knownItems, Integer totalItems) {
         @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY) public boolean known() { return score != null; }
     }
     record Result(Integer score, int coverage, List<Factor> factors, List<String> blockers, List<String> pending,
-                  List<String> technologies, List<String> gaps, List<Project> related) {}
+                  List<String> technologies, List<String> gaps, List<Project> related, Integer requirementKnowledge) {}
 }
